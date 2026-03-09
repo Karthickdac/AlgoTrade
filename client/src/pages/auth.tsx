@@ -152,9 +152,8 @@ export default function AuthPage() {
           </div>
 
           {/* Stats row */}
-          <div className="landing-fade-up-2 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl">
+          <div className="landing-fade-up-2 grid grid-cols-3 gap-3 max-w-xl">
             {[
-              { v: "55.6%",  l: "Win Rate",      s: "EMA Crossover"     },
               { v: "+79.9%", l: "5-Yr Return",   s: "₹5L → ₹8.99L"    },
               { v: "12",     l: "Strategies",    s: "Built-in & ready"  },
               { v: "<1s",    l: "Execution",     s: "via Kite Connect"  },
@@ -199,7 +198,7 @@ export default function AuthPage() {
             </ResponsiveContainer>
             <div className="flex justify-between text-[10px] text-muted-foreground">
               <span>Mar 2021 · ₹5,00,000</span>
-              <span className="text-emerald-500 font-medium">45 trades · 55.6% WR · Max DD 12.4%</span>
+              <span className="text-emerald-500 font-medium">45 trades · Max DD 12.4%</span>
               <span>Mar 2026 · ₹8,99,000</span>
             </div>
           </div>
