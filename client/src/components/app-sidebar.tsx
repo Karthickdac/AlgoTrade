@@ -69,7 +69,11 @@ export function AppSidebar() {
         <div className="flex items-center gap-2 px-2 py-1.5">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium truncate" data-testid="text-username">{user?.username}</p>
-            <Badge variant="secondary" className="text-xs" data-testid="badge-plan">{user?.plan?.toUpperCase()}</Badge>
+            {user?.role === "admin" ? (
+              <Badge className="text-xs bg-amber-500/20 text-amber-400 border border-amber-500/30" data-testid="badge-role">ADMIN</Badge>
+            ) : (
+              <Badge variant="secondary" className="text-xs" data-testid="badge-plan">{user?.plan?.toUpperCase()}</Badge>
+            )}
           </div>
           <Button size="icon" variant="ghost" onClick={toggleTheme} data-testid="button-theme-toggle">
             {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
