@@ -14,7 +14,7 @@ export function setupAuth(app: Express) {
   const MemoryStore = createMemoryStore(session);
 
   const sessionSettings: session.SessionOptions = {
-    secret: process.env.SESSION_SECRET || "algotrader-secret-key",
+    secret: process.env.SESSION_SECRET || "kyrotrade-secret-key",
     resave: false,
     saveUninitialized: false,
     cookie: { maxAge: 86400000 },

@@ -14,7 +14,7 @@ export async function seedDatabase() {
   const [demoUser] = await db.insert(users).values({
     username: "demo",
     password: hashPassword("demo123"),
-    email: "demo@algotrader.com",
+    email: "demo@kyrotrade.com",
     role: "trader",
     plan: "pro",
   }).returning();

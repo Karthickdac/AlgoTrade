@@ -1,4 +1,4 @@
-# AlgoTrader - Autonomous Algorithmic Trading SaaS
+# KyroTrade - Autonomous Algorithmic Trading SaaS
 
 ## Overview
 A full-stack autonomous algorithmic trading platform for Nifty and BankNifty with 10 built-in strategies, broker integrations, risk management, and real-time dashboard.

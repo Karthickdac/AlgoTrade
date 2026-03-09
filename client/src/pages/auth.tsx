@@ -49,7 +49,7 @@ export default function AuthPage() {
                 <Bot className="w-6 h-6 text-primary-foreground" />
               </div>
             </div>
-            <CardTitle className="text-2xl" data-testid="text-auth-title">AlgoTrader</CardTitle>
+            <CardTitle className="text-2xl" data-testid="text-auth-title">KyroTrade</CardTitle>
             <CardDescription>Autonomous Algorithmic Trading Platform</CardDescription>
           </CardHeader>
           <CardContent>

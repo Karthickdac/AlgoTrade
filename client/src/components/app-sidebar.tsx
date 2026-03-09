@@ -36,7 +36,7 @@ export function AppSidebar() {
             <Bot className="w-4 h-4 text-primary-foreground" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold tracking-tight" data-testid="text-app-name">AlgoTrader</h2>
+            <h2 className="text-sm font-semibold tracking-tight" data-testid="text-app-name">KyroTrade</h2>
             <p className="text-xs text-muted-foreground">Autonomous Trading</p>
           </div>
         </div>
