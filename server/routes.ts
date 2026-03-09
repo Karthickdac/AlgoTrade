@@ -72,10 +72,7 @@ export async function registerRoutes(
     const statePayload = `${conn.id}:${stateNonce}`;
     (req.session as any).zerodhaOAuthState = statePayload;
 
-    const protocol = req.headers["x-forwarded-proto"] || req.protocol;
-    const host = req.headers["x-forwarded-host"] || req.headers.host;
-    const redirectUrl = `${protocol}://${host}/api/brokers/zerodha/callback`;
-    const loginUrl = zerodha.getLoginUrl(conn.apiKey, redirectUrl);
+    const loginUrl = zerodha.getLoginUrl(conn.apiKey);
     res.json({ loginUrl, brokerId: conn.id });
   });
 

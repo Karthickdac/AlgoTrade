@@ -6,17 +6,33 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Trash2, Plug, CheckCircle2, XCircle, ExternalLink, RefreshCw, Wallet, IndianRupee } from "lucide-react";
+import { Plus, Trash2, Plug, CheckCircle2, XCircle, ExternalLink, RefreshCw, Wallet, IndianRupee, Copy, Info } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useLocation } from "wouter";
 import type { BrokerConnection } from "@shared/schema";
+
+function CallbackUrlBox({ url }: { url: string }) {
+  const { toast } = useToast();
+  const copy = () => {
+    navigator.clipboard.writeText(url);
+    toast({ title: "Copied to clipboard" });
+  };
+  return (
+    <div className="flex items-center gap-2 p-2 rounded-md bg-muted border border-border">
+      <code className="text-xs flex-1 break-all select-all" data-testid="text-callback-url">{url}</code>
+      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={copy} data-testid="button-copy-url">
+        <Copy className="w-3.5 h-3.5" />
+      </Button>
+    </div>
+  );
+}
 
 export default function BrokersPage() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ apiKey: "", apiSecret: "" });
   const { toast } = useToast();
-  const [location] = useLocation();
+
+  const callbackUrl = `${window.location.origin}/api/brokers/zerodha/callback`;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -52,11 +68,11 @@ export default function BrokersPage() {
       const res = await apiRequest("POST", "/api/brokers", data);
       return res.json();
     },
-    onSuccess: (newConn) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/brokers"] });
       setOpen(false);
       setForm({ apiKey: "", apiSecret: "" });
-      toast({ title: "Broker saved", description: "Now login to Zerodha to activate." });
+      toast({ title: "Broker saved", description: "Now click 'Login to Zerodha' to activate." });
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -95,7 +111,7 @@ export default function BrokersPage() {
       <div className="p-6 space-y-6">
         <Skeleton className="h-10 w-48" />
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[...Array(3)].map((_, i) => (
+          {[...Array(2)].map((_, i) => (
             <Card key={i}><CardContent className="p-5"><Skeleton className="h-28 w-full" /></CardContent></Card>
           ))}
         </div>
@@ -121,15 +137,27 @@ export default function BrokersPage() {
                 Connect Zerodha
               </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="max-w-md">
               <DialogHeader>
                 <DialogTitle>Connect Zerodha Kite</DialogTitle>
                 <DialogDescription>
-                  Enter your Kite Connect API credentials. Get them from&nbsp;
-                  <a href="https://developers.kite.trade" target="_blank" rel="noreferrer" className="text-primary underline">developers.kite.trade</a>
+                  Get your API credentials from{" "}
+                  <a href="https://developers.kite.trade" target="_blank" rel="noreferrer" className="text-primary underline">
+                    developers.kite.trade
+                  </a>
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4 mt-2">
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Info className="w-4 h-4 text-amber-500 shrink-0" />
+                    <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">Required: Set this as your Redirect URL in Kite Connect app</p>
+                  </div>
+                  <CallbackUrlBox url={callbackUrl} />
+                  <p className="text-xs text-muted-foreground">
+                    In your Kite app settings, add the URL above as the <strong>Redirect URL</strong>. Without this, login will fail.
+                  </p>
+                </div>
                 <Input
                   placeholder="API Key"
                   value={form.apiKey}
@@ -149,13 +177,31 @@ export default function BrokersPage() {
                   disabled={!form.apiKey || !form.apiSecret || createMutation.isPending}
                   data-testid="button-connect-broker"
                 >
-                  {createMutation.isPending ? "Saving..." : "Save API Credentials"}
+                  {createMutation.isPending ? "Saving..." : "Save & Continue"}
                 </Button>
               </div>
             </DialogContent>
           </Dialog>
         )}
       </div>
+
+      <Card className="border-amber-500/40 bg-amber-500/5">
+        <CardContent className="p-4">
+          <div className="flex items-start gap-3">
+            <Info className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <div className="space-y-2 flex-1">
+              <p className="text-sm font-semibold">Kite Connect Redirect URL</p>
+              <p className="text-xs text-muted-foreground">
+                Copy this URL and paste it as the <strong>Redirect URL</strong> in your Kite Connect app at{" "}
+                <a href="https://developers.kite.trade/apps" target="_blank" rel="noreferrer" className="text-primary underline">
+                  developers.kite.trade/apps
+                </a>. This must match exactly, or login will fail.
+              </p>
+              <CallbackUrlBox url={callbackUrl} />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {!zerodhaConn ? (
         <Card>
@@ -283,16 +329,32 @@ export default function BrokersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">How it works</CardTitle>
-          <CardDescription>Steps to connect your Zerodha account</CardDescription>
+          <CardTitle className="text-base">How to connect</CardTitle>
+          <CardDescription>Follow these steps to link your Zerodha account</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
             {[
-              { step: "1", title: "Get API credentials", desc: "Create a Kite Connect app at developers.kite.trade and get your API key and secret" },
-              { step: "2", title: "Save credentials", desc: "Enter your API key and secret in the form above" },
-              { step: "3", title: "Login to Zerodha", desc: "Click 'Login to Zerodha' to authenticate via Kite Connect OAuth" },
-              { step: "4", title: "Start trading", desc: "Once connected, your positions, orders, and margins will sync automatically" },
+              {
+                step: "1",
+                title: "Create a Kite Connect app",
+                desc: "Go to developers.kite.trade → Apps → Create new app"
+              },
+              {
+                step: "2",
+                title: "Set the Redirect URL",
+                desc: `In your Kite app settings, paste this exact URL as the Redirect URL: ${callbackUrl}`
+              },
+              {
+                step: "3",
+                title: "Save API credentials",
+                desc: "Copy your API Key and API Secret, then click 'Connect Zerodha' to save them here"
+              },
+              {
+                step: "4",
+                title: "Login to Zerodha",
+                desc: "Click 'Login to Zerodha' to authenticate via Kite Connect OAuth and activate live data"
+              },
             ].map(s => (
               <div key={s.step} className="flex items-start gap-3">
                 <div className="flex items-center justify-center w-7 h-7 rounded-md bg-primary/10 text-primary text-xs font-bold shrink-0">
@@ -300,7 +362,7 @@ export default function BrokersPage() {
                 </div>
                 <div>
                   <p className="text-sm font-medium">{s.title}</p>
-                  <p className="text-xs text-muted-foreground">{s.desc}</p>
+                  <p className="text-xs text-muted-foreground break-all">{s.desc}</p>
                 </div>
               </div>
             ))}

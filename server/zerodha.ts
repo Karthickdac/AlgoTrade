@@ -3,8 +3,8 @@ import { createHash } from "crypto";
 const KITE_BASE_URL = "https://api.kite.trade";
 const KITE_LOGIN_URL = "https://kite.zerodha.com/connect/login";
 
-export function getLoginUrl(apiKey: string, redirectUrl: string): string {
-  return `${KITE_LOGIN_URL}?v=3&api_key=${encodeURIComponent(apiKey)}&redirect_url=${encodeURIComponent(redirectUrl)}`;
+export function getLoginUrl(apiKey: string): string {
+  return `${KITE_LOGIN_URL}?v=3&api_key=${encodeURIComponent(apiKey)}`;
 }
 
 function generateChecksum(apiKey: string, requestToken: string, apiSecret: string): string {
