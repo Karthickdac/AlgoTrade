@@ -376,7 +376,7 @@ export default function BacktestPage() {
     },
   });
 
-  const activeBt = backtests.find(b => b.id === selectedBt) ?? backtests[0] ?? null;
+  const activeBt = backtests.find(b => b.id === selectedBt) ?? null;
 
   const canRun = !!strategyId && !!symbol && !!interval && !!fromDate && !!toDate;
 
