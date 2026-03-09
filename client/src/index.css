@@ -286,3 +286,54 @@
     inset: -1px;
   }
 }
+
+/* ── Landing page animations ── */
+@keyframes orb-float-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33%       { transform: translate(40px, -60px) scale(1.08); }
+  66%       { transform: translate(-30px, 30px) scale(0.95); }
+}
+@keyframes orb-float-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  40%       { transform: translate(-50px, 40px) scale(1.1); }
+  70%       { transform: translate(30px, -30px) scale(0.92); }
+}
+@keyframes orb-float-3 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50%       { transform: translate(25px, 50px) scale(1.06); }
+}
+@keyframes scan-line {
+  0%   { top: -4px; opacity: 0; }
+  5%   { opacity: 1; }
+  95%  { opacity: 1; }
+  100% { top: 100%; opacity: 0; }
+}
+@keyframes ticker-slide {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.5; transform: scale(0.75); }
+}
+@keyframes glow-border {
+  0%, 100% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0); }
+  50%       { box-shadow: 0 0 16px 2px hsl(var(--primary) / 0.25); }
+}
+
+.landing-orb-1 { animation: orb-float-1 14s ease-in-out infinite; }
+.landing-orb-2 { animation: orb-float-2 18s ease-in-out infinite; }
+.landing-orb-3 { animation: orb-float-3 11s ease-in-out infinite; }
+.landing-scan  { animation: scan-line 6s linear infinite; }
+.landing-ticker { animation: ticker-slide 30s linear infinite; }
+.landing-fade-up { animation: fade-up 0.6s ease both; }
+.landing-fade-up-1 { animation: fade-up 0.6s 0.1s ease both; }
+.landing-fade-up-2 { animation: fade-up 0.6s 0.2s ease both; }
+.landing-fade-up-3 { animation: fade-up 0.6s 0.35s ease both; }
+.landing-fade-up-4 { animation: fade-up 0.6s 0.5s ease both; }
+.pulse-dot { animation: pulse-dot 1.5s ease-in-out infinite; }
+.glow-border { animation: glow-border 2.5s ease-in-out infinite; }

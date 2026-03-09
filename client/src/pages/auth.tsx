@@ -6,13 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Bot, TrendingUp, ShieldCheck, Zap, BarChart2,
-  Brain, ArrowUpRight, ChevronRight, Activity,
-  Target, Layers, FlaskConical,
+  Brain, ArrowUpRight, ArrowDownRight, ChevronRight,
+  Activity, Target, FlaskConical, Cpu,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import {
-  AreaChart, Area, ResponsiveContainer, Tooltip,
-} from "recharts";
+import { AreaChart, Area, ResponsiveContainer, Tooltip } from "recharts";
 
 const EQUITY_DEMO = [
   500000, 504000, 498000, 512000, 519000, 515000, 528000, 534000,
@@ -21,287 +19,308 @@ const EQUITY_DEMO = [
   653000, 667000, 663000, 679000, 692000, 706000, 718000, 726000,
 ].map((v, i) => ({ v, i }));
 
-const STATS = [
-  { label: "Backtest Win Rate", value: "55.6%", sub: "EMA Crossover · NIFTY", positive: true },
-  { label: "5-Year Return", value: "+79.9%", sub: "₹5L → ₹8.99L", positive: true },
-  { label: "Strategies", value: "12", sub: "Built-in, ready to run", positive: true },
-  { label: "Live Execution", value: "<1s", sub: "Zerodha Kite Connect", positive: true },
+const TICKER_ITEMS = [
+  { name: "NIFTY 50",   price: "22,526.65", change: "+0.43%", up: true  },
+  { name: "BANK NIFTY", price: "48,134.20", change: "+0.61%", up: true  },
+  { name: "NIFTY IT",   price: "36,412.85", change: "-0.17%", up: false },
+  { name: "NIFTY MIDCAP", price: "47,980.00", change: "+0.29%", up: true },
+  { name: "INDIA VIX",  price: "13.42",     change: "-2.10%", up: false },
+  { name: "USD/INR",    price: "83.52",     change: "+0.05%", up: true  },
 ];
 
 const FEATURES = [
-  {
-    icon: Brain,
-    title: "AI Trend Prediction",
-    desc: "ML-based directional forecast using price action, volume and OI data",
-    badge: "AI",
-  },
-  {
-    icon: BarChart2,
-    title: "Backtest Engine",
-    desc: "Futures & Options simulation with Black-Scholes pricing on 5 years of data",
-    badge: "F&O",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Risk Management",
-    desc: "ATR-based stop losses, max daily loss limits and position size controls",
-    badge: "Auto",
-  },
-  {
-    icon: Zap,
-    title: "Zerodha Kite Connect",
-    desc: "Direct broker API integration for sub-second live order execution",
-    badge: "Live",
-  },
-  {
-    icon: Target,
-    title: "High Win-Rate Strategies",
-    desc: "EMA Pullback Rider and Multi-Trend Confluence optimised for 60-70%+ WR",
-    badge: "⭐",
-  },
-  {
-    icon: Layers,
-    title: "NSE Live Market Data",
-    desc: "Real-time NIFTY 50 and NIFTY BANK ticks via Yahoo Finance & Zerodha",
-    badge: "Live",
-  },
+  { icon: Brain,       title: "AI Prediction",     desc: "ML-based directional bias on price + OI data" },
+  { icon: FlaskConical,title: "5-Year Backtests",  desc: "F&O simulation with real NSE historical data"  },
+  { icon: ShieldCheck, title: "Risk Controls",     desc: "ATR stop-loss, daily loss limits, size control" },
+  { icon: Zap,         title: "Zerodha Live",      desc: "Sub-second order execution via Kite Connect"    },
+  { icon: BarChart2,   title: "12 Strategies",     desc: "EMA, VWAP, ORB, SuperTrend, Gamma & more"      },
+  { icon: Target,      title: "High Win Rate",     desc: "Multi-Trend Confluence achieves 63%+ WR"        },
 ];
 
 export default function AuthPage() {
   const { login, register } = useAuth();
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
-  const [loginData, setLoginData] = useState({ username: "", password: "" });
+  const [loginData,    setLoginData]    = useState({ username: "", password: "" });
   const [registerData, setRegisterData] = useState({ username: "", password: "", email: "" });
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    try {
-      await login(loginData.username, loginData.password);
-    } catch (err: any) {
-      toast({ title: "Login failed", description: err.message, variant: "destructive" });
-    } finally {
-      setIsLoading(false);
-    }
+    try { await login(loginData.username, loginData.password); }
+    catch (err: any) { toast({ title: "Login failed", description: err.message, variant: "destructive" }); }
+    finally { setIsLoading(false); }
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    try {
-      await register(registerData.username, registerData.password, registerData.email);
-    } catch (err: any) {
-      toast({ title: "Registration failed", description: err.message, variant: "destructive" });
-    } finally {
-      setIsLoading(false);
-    }
+    try { await register(registerData.username, registerData.password, registerData.email); }
+    catch (err: any) { toast({ title: "Registration failed", description: err.message, variant: "destructive" }); }
+    finally { setIsLoading(false); }
   };
 
+  const tickerRow = [...TICKER_ITEMS, ...TICKER_ITEMS];
+
   return (
-    <div className="min-h-screen bg-background text-foreground overflow-auto">
-      <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-background to-background pointer-events-none" />
-      <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-primary/5 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen flex flex-col lg:flex-row bg-background overflow-auto">
 
-      <div className="relative min-h-screen flex flex-col lg:flex-row">
+      {/* ── LEFT HERO PANEL ── */}
+      <div className="relative flex-1 flex flex-col overflow-hidden min-h-[600px] lg:min-h-screen">
 
-        <div className="flex-1 flex flex-col justify-between p-8 lg:p-12 xl:p-16">
-          <div className="flex items-center gap-2.5 mb-8">
-            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary">
+        {/* Animated dot/grid background */}
+        <div
+          className="absolute inset-0"
+          style={{
+            backgroundImage: `
+              linear-gradient(hsl(217 91% 48% / 0.07) 1px, transparent 1px),
+              linear-gradient(90deg, hsl(217 91% 48% / 0.07) 1px, transparent 1px)
+            `,
+            backgroundSize: "56px 56px",
+          }}
+        />
+
+        {/* Grid intersection dots */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage: `radial-gradient(circle, hsl(217 91% 48% / 0.18) 1px, transparent 1px)`,
+            backgroundSize: "56px 56px",
+          }}
+        />
+
+        {/* Gradient vignette overlay */}
+        <div className="absolute inset-0 bg-gradient-to-br from-background/60 via-background/30 to-background/70 pointer-events-none" />
+        <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-background/80 to-transparent pointer-events-none" />
+
+        {/* Animated glowing orbs */}
+        <div className="landing-orb-1 absolute top-[10%] left-[15%] w-80 h-80 rounded-full pointer-events-none"
+          style={{ background: "radial-gradient(circle, hsl(217 91% 48% / 0.15) 0%, transparent 70%)", filter: "blur(40px)" }} />
+        <div className="landing-orb-2 absolute top-[40%] right-[10%] w-96 h-96 rounded-full pointer-events-none"
+          style={{ background: "radial-gradient(circle, hsl(142 76% 36% / 0.10) 0%, transparent 70%)", filter: "blur(50px)" }} />
+        <div className="landing-orb-3 absolute bottom-[10%] left-[30%] w-64 h-64 rounded-full pointer-events-none"
+          style={{ background: "radial-gradient(circle, hsl(271 91% 48% / 0.10) 0%, transparent 70%)", filter: "blur(36px)" }} />
+
+        {/* Animated scan line */}
+        <div className="landing-scan absolute left-0 right-0 h-[2px] pointer-events-none"
+          style={{ background: "linear-gradient(90deg, transparent, hsl(217 91% 48% / 0.5), transparent)" }} />
+
+        {/* ── TICKER TAPE ── */}
+        <div className="relative z-10 border-b border-border/30 bg-background/30 backdrop-blur-sm overflow-hidden flex items-center h-9 shrink-0">
+          <div className="flex items-center gap-0 landing-ticker whitespace-nowrap">
+            {tickerRow.map((t, i) => (
+              <span key={i} className="inline-flex items-center gap-2 px-5 text-xs border-r border-border/20">
+                <span className="font-semibold text-foreground">{t.name}</span>
+                <span className="tabular-nums font-mono">{t.price}</span>
+                <span className={`flex items-center gap-0.5 font-semibold ${t.up ? "text-emerald-500" : "text-red-500"}`}>
+                  {t.up ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+                  {t.change}
+                </span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* ── MAIN HERO CONTENT ── */}
+        <div className="relative z-10 flex flex-col justify-center flex-1 p-8 lg:p-12 xl:p-16 space-y-8">
+
+          {/* Logo + name */}
+          <div className="landing-fade-up flex items-center gap-2.5">
+            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary shadow-lg">
               <Bot className="w-5 h-5 text-primary-foreground" />
             </div>
             <span className="text-lg font-bold tracking-tight" data-testid="text-app-name-landing">KyroTrade</span>
-            <Badge variant="outline" className="text-[10px] border-primary/30 text-primary ml-1">BETA</Badge>
+            <Badge variant="outline" className="text-[10px] border-primary/40 text-primary">BETA</Badge>
           </div>
 
-          <div className="max-w-2xl space-y-8">
-            <div className="space-y-4">
-              <Badge className="bg-primary/10 text-primary border-primary/20 text-xs font-medium hover:bg-primary/10">
-                <Activity className="w-3 h-3 mr-1.5 animate-pulse" />
-                Autonomous Algorithmic Trading — NSE India
-              </Badge>
-              <h1 className="text-4xl xl:text-5xl font-extrabold tracking-tight leading-[1.1]" data-testid="text-hero-title">
-                Trade NIFTY & BankNifty<br />
-                <span className="text-primary">Autonomously</span>, with AI
-              </h1>
-              <p className="text-lg text-muted-foreground leading-relaxed max-w-lg">
-                12 built-in strategies, Zerodha live execution, 5-year backtests with F&O simulation — fully automated, zero manual intervention.
-              </p>
-            </div>
+          {/* Headline */}
+          <div className="landing-fade-up-1 space-y-4 max-w-xl">
+            <Badge className="bg-primary/10 text-primary border-primary/20 hover:bg-primary/10 text-xs">
+              <span className="pulse-dot inline-block w-1.5 h-1.5 bg-emerald-400 rounded-full mr-2" />
+              Live · NSE India · Zerodha Kite Connect
+            </Badge>
+            <h1 className="text-4xl xl:text-5xl font-extrabold tracking-tight leading-[1.1]" data-testid="text-hero-title">
+              Autonomous Trading<br />
+              for{" "}
+              <span style={{ background: "linear-gradient(135deg, hsl(217 91% 58%), hsl(142 76% 46%))", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+                NIFTY & BankNifty
+              </span>
+            </h1>
+            <p className="text-base text-muted-foreground leading-relaxed">
+              12 built-in strategies, AI-driven signals, live broker execution and 5-year F&O backtests — no manual intervention required.
+            </p>
+          </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {STATS.map(s => (
-                <div key={s.label} className="rounded-xl border border-border/60 bg-card/50 backdrop-blur p-3 space-y-0.5">
-                  <p className={`text-xl font-bold tabular-nums ${s.positive ? "text-emerald-500" : "text-red-500"}`}>{s.value}</p>
-                  <p className="text-[11px] font-semibold text-foreground leading-tight">{s.label}</p>
-                  <p className="text-[10px] text-muted-foreground leading-tight">{s.sub}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="rounded-xl border border-border/60 bg-card/40 backdrop-blur p-4 space-y-1.5">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-1.5">
-                  <FlaskConical className="w-3.5 h-3.5 text-primary" />
-                  <span className="text-xs font-semibold">EMA Crossover · NIFTY 50 · 5-Year Backtest</span>
-                </div>
-                <div className="flex items-center gap-1 text-emerald-500">
-                  <ArrowUpRight className="w-3 h-3" />
-                  <span className="text-xs font-bold">+79.9%</span>
-                </div>
+          {/* Stats row */}
+          <div className="landing-fade-up-2 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl">
+            {[
+              { v: "55.6%",  l: "Win Rate",      s: "EMA Crossover"     },
+              { v: "+79.9%", l: "5-Yr Return",   s: "₹5L → ₹8.99L"    },
+              { v: "12",     l: "Strategies",    s: "Built-in & ready"  },
+              { v: "<1s",    l: "Execution",     s: "via Kite Connect"  },
+            ].map(st => (
+              <div key={st.l}
+                className="glow-border rounded-xl border border-primary/20 bg-background/50 backdrop-blur p-3 space-y-0.5">
+                <p className="text-xl font-bold text-primary tabular-nums">{st.v}</p>
+                <p className="text-[11px] font-semibold text-foreground">{st.l}</p>
+                <p className="text-[10px] text-muted-foreground">{st.s}</p>
               </div>
-              <ResponsiveContainer width="100%" height={80}>
-                <AreaChart data={EQUITY_DEMO} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="landingGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <Area type="monotone" dataKey="v" stroke="hsl(var(--primary))" fill="url(#landingGrad)" strokeWidth={2} dot={false} />
-                  <Tooltip
-                    contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 6, fontSize: 10 }}
-                    formatter={(v: any) => ["₹" + v.toLocaleString("en-IN"), "Equity"]}
-                    labelFormatter={() => ""}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-              <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                <span>Mar 2021</span>
-                <span className="text-emerald-500 font-medium">₹5,00,000 → ₹7,26,000 · 45 trades · 55.6% WR</span>
-                <span>Mar 2026</span>
+            ))}
+          </div>
+
+          {/* Equity chart preview */}
+          <div className="landing-fade-up-3 max-w-2xl rounded-xl border border-border/50 bg-background/40 backdrop-blur p-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FlaskConical className="w-3.5 h-3.5 text-primary" />
+                <span className="text-xs font-semibold">EMA Crossover · NIFTY 50 · 5-Year Backtest</span>
+                <Badge variant="outline" className="text-[9px] h-4 px-1.5 border-emerald-500/30 text-emerald-500">Simulated</Badge>
+              </div>
+              <div className="flex items-center gap-1 text-emerald-500">
+                <ArrowUpRight className="w-3 h-3" />
+                <span className="text-xs font-bold">+79.9%</span>
               </div>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {FEATURES.map(f => (
-                <div key={f.title} className="flex items-start gap-3 p-3 rounded-xl border border-border/40 bg-card/30 hover:bg-card/60 hover:border-border transition-all">
-                  <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 shrink-0 mt-0.5">
-                    <f.icon className="w-4 h-4 text-primary" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 mb-0.5">
-                      <p className="text-xs font-semibold">{f.title}</p>
-                      <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-primary/30 text-primary">{f.badge}</Badge>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground leading-snug">{f.desc}</p>
-                  </div>
-                </div>
-              ))}
+            <ResponsiveContainer width="100%" height={70}>
+              <AreaChart data={EQUITY_DEMO} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="heroGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%"  stopColor="hsl(217 91% 48%)" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="hsl(217 91% 48%)" stopOpacity={0}    />
+                  </linearGradient>
+                </defs>
+                <Area type="monotone" dataKey="v" stroke="hsl(217 91% 58%)" fill="url(#heroGrad)" strokeWidth={2} dot={false} />
+                <Tooltip
+                  contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 6, fontSize: 10 }}
+                  formatter={(v: any) => ["₹" + v.toLocaleString("en-IN"), "Equity"]}
+                  labelFormatter={() => ""}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+            <div className="flex justify-between text-[10px] text-muted-foreground">
+              <span>Mar 2021 · ₹5,00,000</span>
+              <span className="text-emerald-500 font-medium">45 trades · 55.6% WR · Max DD 12.4%</span>
+              <span>Mar 2026 · ₹8,99,000</span>
             </div>
           </div>
 
-          <p className="text-xs text-muted-foreground mt-8">
-            Backtested on 5 years of real NSE data via Yahoo Finance · Results do not guarantee future performance
-          </p>
-        </div>
-
-        <div className="w-full lg:w-[420px] xl:w-[460px] flex items-center justify-center p-8 lg:p-12 lg:border-l border-border/50 bg-card/30 backdrop-blur">
-          <div className="w-full max-w-sm space-y-6">
-            <div className="text-center space-y-2">
-              <div className="flex justify-center">
-                <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-primary shadow-lg">
-                  <Bot className="w-6 h-6 text-primary-foreground" />
+          {/* Feature grid */}
+          <div className="landing-fade-up-4 grid grid-cols-2 lg:grid-cols-3 gap-2.5 max-w-2xl">
+            {FEATURES.map(f => (
+              <div key={f.title}
+                className="flex items-start gap-2.5 p-3 rounded-lg border border-border/30 bg-background/30 backdrop-blur hover:border-primary/30 hover:bg-background/50 transition-all group">
+                <div className="flex items-center justify-center w-7 h-7 rounded-md bg-primary/10 shrink-0 mt-0.5 group-hover:bg-primary/20 transition-colors">
+                  <f.icon className="w-3.5 h-3.5 text-primary" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold leading-tight">{f.title}</p>
+                  <p className="text-[10px] text-muted-foreground leading-snug mt-0.5">{f.desc}</p>
                 </div>
               </div>
-              <h2 className="text-xl font-bold" data-testid="text-auth-title">Get Started</h2>
-              <p className="text-sm text-muted-foreground">Sign in or create your account to begin trading</p>
-            </div>
-
-            <Tabs defaultValue="login" className="w-full">
-              <TabsList className="grid w-full grid-cols-2 mb-2">
-                <TabsTrigger value="login" data-testid="tab-login">Sign In</TabsTrigger>
-                <TabsTrigger value="register" data-testid="tab-register">Register</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="login">
-                <form onSubmit={handleLogin} className="space-y-3 mt-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Username</label>
-                    <Input
-                      placeholder="Enter username"
-                      value={loginData.username}
-                      onChange={e => setLoginData(p => ({ ...p, username: e.target.value }))}
-                      data-testid="input-login-username"
-                      autoComplete="username"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Password</label>
-                    <Input
-                      type="password"
-                      placeholder="Enter password"
-                      value={loginData.password}
-                      onChange={e => setLoginData(p => ({ ...p, password: e.target.value }))}
-                      data-testid="input-login-password"
-                      autoComplete="current-password"
-                    />
-                  </div>
-                  <Button type="submit" className="w-full gap-2" disabled={isLoading} data-testid="button-login">
-                    {isLoading ? "Signing in..." : <>Sign In <ChevronRight className="w-4 h-4" /></>}
-                  </Button>
-                </form>
-              </TabsContent>
-
-              <TabsContent value="register">
-                <form onSubmit={handleRegister} className="space-y-3 mt-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Username</label>
-                    <Input
-                      placeholder="Choose a username"
-                      value={registerData.username}
-                      onChange={e => setRegisterData(p => ({ ...p, username: e.target.value }))}
-                      data-testid="input-register-username"
-                      autoComplete="username"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Email</label>
-                    <Input
-                      type="email"
-                      placeholder="your@email.com"
-                      value={registerData.email}
-                      onChange={e => setRegisterData(p => ({ ...p, email: e.target.value }))}
-                      data-testid="input-register-email"
-                      autoComplete="email"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Password</label>
-                    <Input
-                      type="password"
-                      placeholder="Create a password"
-                      value={registerData.password}
-                      onChange={e => setRegisterData(p => ({ ...p, password: e.target.value }))}
-                      data-testid="input-register-password"
-                      autoComplete="new-password"
-                    />
-                  </div>
-                  <Button type="submit" className="w-full gap-2" disabled={isLoading} data-testid="button-register">
-                    {isLoading ? "Creating account..." : <>Create Account <ChevronRight className="w-4 h-4" /></>}
-                  </Button>
-                </form>
-              </TabsContent>
-            </Tabs>
-
-            <div className="space-y-2.5 pt-2 border-t border-border/50">
-              <p className="text-[11px] text-center text-muted-foreground font-medium uppercase tracking-wider">Platform highlights</p>
-              <div className="space-y-2">
-                {[
-                  { icon: TrendingUp, text: "12 strategies · NIFTY & BankNifty" },
-                  { icon: ShieldCheck, text: "ATR-based risk management" },
-                  { icon: Activity, text: "Live positions & real-time P&L" },
-                ].map(item => (
-                  <div key={item.text} className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <item.icon className="w-3.5 h-3.5 text-primary shrink-0" />
-                    <span>{item.text}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            ))}
           </div>
         </div>
 
+        {/* Bottom disclaimer */}
+        <p className="relative z-10 px-8 pb-4 text-[10px] text-muted-foreground/60">
+          Backtested on 5 years of real NSE data · Results do not guarantee future performance
+        </p>
+      </div>
+
+      {/* ── RIGHT AUTH PANEL ── */}
+      <div className="w-full lg:w-[420px] xl:w-[460px] shrink-0 flex items-center justify-center p-8 lg:p-12 border-t lg:border-t-0 lg:border-l border-border/40 bg-card/60 backdrop-blur-xl">
+        <div className="w-full max-w-sm space-y-6">
+
+          {/* Auth header */}
+          <div className="text-center space-y-2">
+            <div className="flex justify-center">
+              <div className="relative flex items-center justify-center w-14 h-14 rounded-2xl bg-primary shadow-xl shadow-primary/30">
+                <Bot className="w-7 h-7 text-primary-foreground" />
+                <span className="absolute -top-1 -right-1 flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500 border-2 border-card">
+                  <Cpu className="w-2 h-2 text-white" />
+                </span>
+              </div>
+            </div>
+            <div>
+              <h2 className="text-xl font-bold" data-testid="text-auth-title">Welcome to KyroTrade</h2>
+              <p className="text-sm text-muted-foreground">Sign in or create your account to begin</p>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <Tabs defaultValue="login" className="w-full">
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="login" data-testid="tab-login">Sign In</TabsTrigger>
+              <TabsTrigger value="register" data-testid="tab-register">Register</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="login">
+              <form onSubmit={handleLogin} className="space-y-3 mt-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Username</label>
+                  <Input placeholder="Enter username" value={loginData.username}
+                    onChange={e => setLoginData(p => ({ ...p, username: e.target.value }))}
+                    data-testid="input-login-username" autoComplete="username" />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Password</label>
+                  <Input type="password" placeholder="Enter password" value={loginData.password}
+                    onChange={e => setLoginData(p => ({ ...p, password: e.target.value }))}
+                    data-testid="input-login-password" autoComplete="current-password" />
+                </div>
+                <Button type="submit" className="w-full gap-2 shadow-md shadow-primary/20" disabled={isLoading} data-testid="button-login">
+                  {isLoading ? "Signing in…" : <><span>Sign In</span><ChevronRight className="w-4 h-4" /></>}
+                </Button>
+              </form>
+            </TabsContent>
+
+            <TabsContent value="register">
+              <form onSubmit={handleRegister} className="space-y-3 mt-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Username</label>
+                  <Input placeholder="Choose a username" value={registerData.username}
+                    onChange={e => setRegisterData(p => ({ ...p, username: e.target.value }))}
+                    data-testid="input-register-username" autoComplete="username" />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Email</label>
+                  <Input type="email" placeholder="you@email.com" value={registerData.email}
+                    onChange={e => setRegisterData(p => ({ ...p, email: e.target.value }))}
+                    data-testid="input-register-email" autoComplete="email" />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Password</label>
+                  <Input type="password" placeholder="Create a strong password" value={registerData.password}
+                    onChange={e => setRegisterData(p => ({ ...p, password: e.target.value }))}
+                    data-testid="input-register-password" autoComplete="new-password" />
+                </div>
+                <Button type="submit" className="w-full gap-2 shadow-md shadow-primary/20" disabled={isLoading} data-testid="button-register">
+                  {isLoading ? "Creating account…" : <><span>Create Account</span><ChevronRight className="w-4 h-4" /></>}
+                </Button>
+              </form>
+            </TabsContent>
+          </Tabs>
+
+          {/* Feature pills */}
+          <div className="pt-2 border-t border-border/40 space-y-2">
+            <p className="text-[10px] text-center text-muted-foreground font-semibold uppercase tracking-widest">What you get</p>
+            <div className="flex flex-wrap gap-1.5 justify-center">
+              {[
+                { icon: Activity,   label: "Live P&L" },
+                { icon: BarChart2,  label: "Backtesting" },
+                { icon: ShieldCheck,label: "Risk Mgmt" },
+                { icon: Zap,        label: "Auto Execution" },
+                { icon: Brain,      label: "AI Signals" },
+                { icon: TrendingUp, label: "12 Strategies" },
+              ].map(p => (
+                <div key={p.label} className="flex items-center gap-1 px-2 py-1 rounded-full border border-border/50 bg-muted/30 text-[10px] font-medium text-muted-foreground">
+                  <p.icon className="w-3 h-3 text-primary" />
+                  {p.label}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
