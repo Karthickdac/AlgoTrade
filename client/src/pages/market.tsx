@@ -15,6 +15,9 @@ import {
   createChart,
   CrosshairMode,
   ColorType,
+  CandlestickSeries,
+  HistogramSeries,
+  LineSeries,
   type IChartApi,
   type ISeriesApi,
   type CandlestickData,
@@ -161,7 +164,7 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
       handleScale: true,
     });
 
-    const candleSeries = chart.addCandlestickSeries({
+    const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: colors.upColor,
       downColor: colors.downColor,
       borderUpColor: colors.upColor,
@@ -170,7 +173,7 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
       wickDownColor: colors.downWick,
     });
 
-    const volumeSeries = chart.addHistogramSeries({
+    const volumeSeries = chart.addSeries(HistogramSeries, {
       priceFormat: { type: "volume" },
       priceScaleId: "volume",
     });
@@ -178,7 +181,7 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
       scaleMargins: { top: 0.78, bottom: 0 },
     });
 
-    const ema9Series = chart.addLineSeries({
+    const ema9Series = chart.addSeries(LineSeries, {
       color: colors.ema9,
       lineWidth: 1,
       title: "EMA 9",
@@ -187,7 +190,7 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
       crosshairMarkerVisible: false,
     });
 
-    const ema21Series = chart.addLineSeries({
+    const ema21Series = chart.addSeries(LineSeries, {
       color: colors.ema21,
       lineWidth: 1,
       title: "EMA 21",
