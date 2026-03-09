@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, real, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -7,12 +7,113 @@ export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   username: text("username").notNull().unique(),
   password: text("password").notNull(),
+  email: text("email").notNull().unique(),
+  role: text("role").notNull().default("trader"),
+  plan: text("plan").notNull().default("free"),
+});
+
+export const brokerConnections = pgTable("broker_connections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  broker: text("broker").notNull(),
+  apiKey: text("api_key").notNull(),
+  apiSecret: text("api_secret").notNull(),
+  isActive: boolean("is_active").notNull().default(false),
+  balance: real("balance").default(0),
+});
+
+export const strategies = pgTable("strategies", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  name: text("name").notNull(),
+  type: text("type").notNull(),
+  description: text("description").notNull(),
+  isActive: boolean("is_active").notNull().default(false),
+  instrument: text("instrument").notNull().default("NIFTY"),
+  parameters: jsonb("parameters").$type<Record<string, any>>().default({}),
+  winRate: real("win_rate").default(0),
+  totalPnl: real("total_pnl").default(0),
+  totalTrades: integer("total_trades").default(0),
+});
+
+export const trades = pgTable("trades", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  strategyId: varchar("strategy_id").notNull(),
+  strategyName: text("strategy_name").notNull(),
+  instrument: text("instrument").notNull(),
+  side: text("side").notNull(),
+  entryPrice: real("entry_price").notNull(),
+  exitPrice: real("exit_price"),
+  quantity: integer("quantity").notNull(),
+  pnl: real("pnl").default(0),
+  status: text("status").notNull().default("open"),
+  entryTime: timestamp("entry_time").notNull().defaultNow(),
+  exitTime: timestamp("exit_time"),
+});
+
+export const riskSettings = pgTable("risk_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().unique(),
+  maxDailyLoss: real("max_daily_loss").notNull().default(5000),
+  maxTradesPerDay: integer("max_trades_per_day").notNull().default(10),
+  capitalPerTrade: real("capital_per_trade").notNull().default(50000),
+  maxOpenPositions: integer("max_open_positions").notNull().default(3),
+});
+
+export const alerts = pgTable("alerts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  type: text("type").notNull(),
+  message: text("message").notNull(),
+  isRead: boolean("is_read").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
+  email: true,
+});
+
+export const insertBrokerSchema = createInsertSchema(brokerConnections).pick({
+  broker: true,
+  apiKey: true,
+  apiSecret: true,
+});
+
+export const insertStrategySchema = createInsertSchema(strategies).pick({
+  name: true,
+  type: true,
+  description: true,
+  instrument: true,
+  parameters: true,
+});
+
+export const insertTradeSchema = createInsertSchema(trades).pick({
+  strategyId: true,
+  strategyName: true,
+  instrument: true,
+  side: true,
+  entryPrice: true,
+  quantity: true,
+});
+
+export const insertRiskSettingsSchema = createInsertSchema(riskSettings).pick({
+  maxDailyLoss: true,
+  maxTradesPerDay: true,
+  capitalPerTrade: true,
+  maxOpenPositions: true,
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+export type BrokerConnection = typeof brokerConnections.$inferSelect;
+export type InsertBroker = z.infer<typeof insertBrokerSchema>;
+export type Strategy = typeof strategies.$inferSelect;
+export type InsertStrategy = z.infer<typeof insertStrategySchema>;
+export type Trade = typeof trades.$inferSelect;
+export type InsertTrade = z.infer<typeof insertTradeSchema>;
+export type RiskSettings = typeof riskSettings.$inferSelect;
+export type InsertRiskSettings = z.infer<typeof insertRiskSettingsSchema>;
+export type Alert = typeof alerts.$inferSelect;
