@@ -8,9 +8,47 @@ import { z } from "zod";
 import * as zerodha from "./zerodha";
 import { TRACKED_INSTRUMENTS } from "./zerodha";
 import * as nse from "./nse";
-import { runBacktest, DEFAULT_PARAMS, type Candle } from "./backtest";
+import { runBacktest, generateSignals, DEFAULT_PARAMS, type Candle } from "./backtest";
 
 let schedulerStarted = false;
+
+interface SignalState {
+  lastSignal: 0 | 1 | -1;
+  lastSignalTime: Date | null;
+  status: "idle" | "long" | "short" | "waiting";
+  openTradeId: string | null;
+  openEntryPrice: number | null;
+  openQuantity: number | null;
+  lastChecked: Date | null;
+  lastOrderId: string | null;
+  error: string | null;
+}
+const liveSignalMap = new Map<string, SignalState>();
+
+function defaultSignalState(): SignalState {
+  return { lastSignal: 0, lastSignalTime: null, status: "idle", openTradeId: null, openEntryPrice: null, openQuantity: null, lastChecked: null, lastOrderId: null, error: null };
+}
+
+function isNseMarketOpen(): boolean {
+  const now = new Date();
+  const utcHour = now.getUTCHours();
+  const utcMin = now.getUTCMinutes();
+  const utcDay = now.getUTCDay();
+  if (utcDay === 0 || utcDay === 6) return false;
+  const utcMinutes = utcHour * 60 + utcMin;
+  const openUTC = 3 * 60 + 45;
+  const closeUTC = 10 * 60 + 0;
+  return utcMinutes >= openUTC && utcMinutes <= closeUTC;
+}
+
+const INSTR_SYMBOL: Record<string, string> = {
+  NIFTY: "NIFTY 50",
+  BANKNIFTY: "NIFTY BANK",
+};
+const LOT_SIZE: Record<string, number> = {
+  NIFTY: 50,
+  BANKNIFTY: 15,
+};
 
 const zerodhaOrderSchema = z.object({
   tradingsymbol: z.string().min(1).max(100),
@@ -244,6 +282,30 @@ export async function registerRoutes(
     const user = req.user as any;
     await storage.deleteStrategy(req.params.id, user.id);
     res.json({ message: "Deleted" });
+  });
+
+  app.get("/api/strategies/signals", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const strats = await storage.getStrategies(user.id);
+    const result = strats.map(s => {
+      const state = liveSignalMap.get(s.id) ?? defaultSignalState();
+      return {
+        id: s.id,
+        name: s.name,
+        type: s.type,
+        instrument: s.instrument,
+        isActive: s.isActive,
+        signal: state.lastSignal,
+        status: state.status,
+        lastSignalTime: state.lastSignalTime,
+        lastChecked: state.lastChecked,
+        openTradeId: state.openTradeId,
+        lastOrderId: state.lastOrderId,
+        error: state.error,
+        marketOpen: isNseMarketOpen(),
+      };
+    });
+    res.json(result);
   });
 
   app.get("/api/backtests", requireAdmin, async (req, res) => {
@@ -653,6 +715,107 @@ export async function registerRoutes(
         }
       } catch {}
     }, 6 * 60 * 60 * 1000);
+
+    setInterval(async () => {
+      if (!isNseMarketOpen()) return;
+      try {
+        const allUsers = await storage.getAllActiveZerodhaConnections();
+        const uniqueUserIds = [...new Set(allUsers.map(c => c.userId))];
+        const allStrategies: any[] = [];
+        for (const userId of uniqueUserIds) {
+          const strats = await storage.getStrategies(userId);
+          strats.filter(s => s.isActive).forEach(s => allStrategies.push({ ...s, userId }));
+        }
+        if (allStrategies.length === 0) return;
+
+        for (const strategy of allStrategies) {
+          const state = liveSignalMap.get(strategy.id) ?? defaultSignalState();
+          state.lastChecked = new Date();
+          liveSignalMap.set(strategy.id, state);
+
+          const instrSymbol = INSTR_SYMBOL[strategy.instrument] ?? "NIFTY 50";
+          const fromDate = new Date(Date.now() - 2 * 60 * 60 * 1000);
+          const toDate = new Date();
+          const candles = await storage.getMarketCandles(strategy.userId, instrSymbol, "5minute", fromDate, toDate);
+          if (candles.length < 10) { state.status = "waiting"; continue; }
+
+          const candleData: Candle[] = candles.map(c => ({
+            timestamp: new Date(c.timestamp),
+            open: c.open, high: c.high, low: c.low,
+            close: c.close, volume: c.volume ?? 0,
+          }));
+          const params = DEFAULT_PARAMS[strategy.type] ?? {};
+          const signals = generateSignals(strategy.type, candleData, params);
+          const latestSignal = signals[signals.length - 1] ?? 0;
+
+          if (latestSignal !== 0 && latestSignal !== state.lastSignal) {
+            const side = latestSignal === 1 ? "BUY" : "SELL";
+            const lotSize = LOT_SIZE[strategy.instrument] ?? 50;
+            const entryPrice = candleData[candleData.length - 1].close;
+
+            try {
+              const conn = await getActiveZerodhaConnection(strategy.userId);
+              if (conn) {
+                const tradingSymbol = strategy.instrument === "BANKNIFTY"
+                  ? `BANKNIFTY${new Date().getFullYear().toString().slice(-2)}${String(new Date().getMonth() + 1).padStart(2, "0")}FUT`
+                  : `NIFTY${new Date().getFullYear().toString().slice(-2)}${String(new Date().getMonth() + 1).padStart(2, "0")}FUT`;
+                const order = await zerodha.placeOrder(conn.apiKey, conn.accessToken!, {
+                  tradingsymbol: tradingSymbol,
+                  exchange: "NFO",
+                  transaction_type: side,
+                  order_type: "MARKET",
+                  quantity: lotSize,
+                  product: "MIS",
+                  validity: "DAY",
+                });
+                state.lastOrderId = order?.order_id ?? null;
+                console.log(`[live] ${strategy.name}: Zerodha ${side} order placed - ${tradingSymbol}`);
+              }
+            } catch (orderErr: any) {
+              state.error = `Order failed: ${orderErr.message}`;
+              console.error(`[live] ${strategy.name}: order error:`, orderErr.message);
+            }
+
+            const trade = await storage.createTrade(strategy.userId, {
+              strategyId: strategy.id,
+              strategyName: strategy.name,
+              instrument: strategy.instrument,
+              side,
+              entryPrice,
+              quantity: lotSize,
+            });
+            state.lastSignal = latestSignal as 1 | -1;
+            state.lastSignalTime = new Date();
+            state.openTradeId = trade.id;
+            state.openEntryPrice = entryPrice;
+            state.openQuantity = lotSize;
+            state.status = side === "BUY" ? "long" : "short";
+            state.error = null;
+            console.log(`[live] ${strategy.name}: ${side} signal @ ₹${entryPrice.toFixed(2)} | instrument: ${strategy.instrument}`);
+          } else if (latestSignal === 0 && state.lastSignal !== 0) {
+            if (state.openTradeId && state.openEntryPrice != null) {
+              const exitPrice = candleData[candleData.length - 1].close;
+              const qty = state.openQuantity ?? 1;
+              const pnl = state.lastSignal === 1
+                ? (exitPrice - state.openEntryPrice) * qty
+                : (state.openEntryPrice - exitPrice) * qty;
+              await storage.updateTrade(state.openTradeId, strategy.userId, {
+                exitPrice, pnl, status: "closed", exitTime: new Date(),
+              });
+              state.openTradeId = null;
+              state.openEntryPrice = null;
+              state.openQuantity = null;
+            }
+            state.lastSignal = 0;
+            state.status = "idle";
+          }
+          liveSignalMap.set(strategy.id, state);
+        }
+      } catch (err: any) {
+        console.error("[live-engine] error:", err.message);
+      }
+    }, 60_000);
+    console.log("[live-engine] Live trading engine started — checking every 60s during market hours");
   }
 
   async function fetchAndStoreMarketData(userId: string, apiKey: string, accessToken: string) {

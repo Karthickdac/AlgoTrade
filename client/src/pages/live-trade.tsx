@@ -6,9 +6,33 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Activity, TrendingUp, TrendingDown, Zap, Plug,
   ArrowUpRight, ArrowDownRight, RefreshCw, Circle,
+  Bot, Clock, AlertCircle,
 } from "lucide-react";
 import { Link } from "wouter";
 import type { Strategy, Trade } from "@shared/schema";
+
+interface StrategySignal {
+  id: string;
+  name: string;
+  type: string;
+  instrument: string;
+  isActive: boolean;
+  signal: 0 | 1 | -1;
+  status: "idle" | "long" | "short" | "waiting";
+  lastSignalTime: string | null;
+  lastChecked: string | null;
+  openTradeId: string | null;
+  lastOrderId: string | null;
+  error: string | null;
+  marketOpen: boolean;
+}
+
+function SignalBadge({ signal, status }: { signal: number; status: string }) {
+  if (status === "long")   return <Badge className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px]">▲ LONG</Badge>;
+  if (status === "short")  return <Badge className="bg-red-500/20 text-red-400 border border-red-500/30 text-[10px]">▼ SHORT</Badge>;
+  if (status === "waiting") return <Badge variant="secondary" className="text-[10px]">⏳ Waiting</Badge>;
+  return <Badge variant="outline" className="text-[10px] text-muted-foreground">● Idle</Badge>;
+}
 
 function fmt(n: number) {
   return "₹" + Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 0 });
@@ -49,6 +73,11 @@ export default function LiveTradePage() {
   const { data: ticks = [] } = useQuery<any[]>({
     queryKey: ["/api/market/ticks"],
     refetchInterval: 5000,
+  });
+
+  const { data: signals = [] } = useQuery<StrategySignal[]>({
+    queryKey: ["/api/strategies/signals"],
+    refetchInterval: 10000,
   });
 
   const brokerConnected = stats?.brokerConnected;
@@ -182,16 +211,26 @@ export default function LiveTradePage() {
 
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Activity className="w-4 h-4 text-primary" />
-              Running Strategies
+            <CardTitle className="text-sm flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <Bot className="w-4 h-4 text-primary" />
+                Auto-Trading Engine
+              </span>
+              {signals.length > 0 && signals[0].marketOpen ? (
+                <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/30 text-[10px]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1.5 inline-block" />
+                  Market Open
+                </Badge>
+              ) : (
+                <Badge variant="secondary" className="text-[10px]">Market Closed</Badge>
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent>
             {activeStrategies.length === 0 ? (
               <div className="text-center py-8 text-sm text-muted-foreground">
                 <TrendingUp className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                No strategies are active.
+                No strategies are active. Activate a strategy to start auto-trading.
                 <div className="mt-2">
                   <Link href="/strategies">
                     <Button variant="outline" size="sm">Go to Strategies</Button>
@@ -200,25 +239,57 @@ export default function LiveTradePage() {
               </div>
             ) : (
               <div className="space-y-2">
-                {activeStrategies.map((s: Strategy) => (
-                  <div key={s.id} className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border/50" data-testid={`row-strategy-live-${s.id}`}>
-                    <div className="flex items-center gap-2">
-                      <Circle className="w-2 h-2 fill-emerald-400 text-emerald-400 animate-pulse" />
-                      <div>
-                        <p className="text-sm font-medium">{s.name}</p>
-                        <p className="text-xs text-muted-foreground">{s.instrument} · {s.type}</p>
+                {signals.filter(s => s.isActive).map((s) => (
+                  <div key={s.id} className={`p-3 rounded-lg border transition-all ${
+                    s.status === "long" ? "bg-emerald-500/5 border-emerald-500/20" :
+                    s.status === "short" ? "bg-red-500/5 border-red-500/20" :
+                    "bg-muted/30 border-border/50"
+                  }`} data-testid={`row-signal-${s.id}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Circle className={`w-2 h-2 fill-current shrink-0 ${
+                          s.status === "long" ? "text-emerald-400 animate-pulse" :
+                          s.status === "short" ? "text-red-400 animate-pulse" :
+                          "text-muted-foreground"
+                        }`} />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">{s.name}</p>
+                          <p className="text-xs text-muted-foreground">{s.instrument} · {s.type}</p>
+                        </div>
                       </div>
+                      <SignalBadge signal={s.signal} status={s.status} />
                     </div>
-                    <div className="text-right">
-                      <p className={`text-sm font-semibold tabular-nums ${(s.totalPnl || 0) >= 0 ? "text-emerald-500" : "text-red-500"}`}>
-                        {(s.totalPnl || 0) >= 0 ? "+" : ""}₹{Math.abs(s.totalPnl || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                    {(s.lastChecked || s.error) && (
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        {s.lastChecked && (
+                          <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                            <Clock className="w-2.5 h-2.5" />
+                            Checked {new Date(s.lastChecked).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        )}
+                        {s.error && (
+                          <span className="flex items-center gap-1 text-[10px] text-red-400">
+                            <AlertCircle className="w-2.5 h-2.5" />
+                            {s.error}
+                          </span>
+                        )}
+                        {s.lastOrderId && !s.error && (
+                          <span className="text-[10px] text-blue-400">Order: {s.lastOrderId}</span>
+                        )}
+                      </div>
+                    )}
+                    {s.lastSignalTime && (
+                      <p className="mt-1 text-[10px] text-muted-foreground">
+                        Signal fired at {new Date(s.lastSignalTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                       </p>
-                      <p className="text-xs text-muted-foreground">{s.totalTrades || 0} trades · {(s.winRate || 0).toFixed(1)}% WR</p>
-                    </div>
+                    )}
                   </div>
                 ))}
               </div>
             )}
+            <p className="text-[10px] text-muted-foreground mt-3 text-center">
+              Engine runs every minute · NSE hours 9:15 AM – 3:30 PM IST · Paper trades recorded automatically
+            </p>
           </CardContent>
         </Card>
       </div>

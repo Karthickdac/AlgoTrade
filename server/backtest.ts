@@ -187,7 +187,7 @@ function supertrend(candles: Candle[], period = 10, multiplier = 3) {
 
 type Signal = 1 | -1 | 0;
 
-function generateSignals(type: string, candles: Candle[], params: Record<string, any>): Signal[] {
+export function generateSignals(type: string, candles: Candle[], params: Record<string, any>): Signal[] {
   const closes = candles.map(c => c.close);
   const n = candles.length;
 
