@@ -201,6 +201,113 @@ function BacktestResultPanel({ bt }: { bt: Backtest }) {
   );
 }
 
+function wrColor(wr: number) {
+  if (wr >= 55) return "text-emerald-400 font-bold";
+  if (wr >= 45) return "text-emerald-500";
+  if (wr >= 38) return "text-yellow-400";
+  return "text-red-400";
+}
+
+function retColor(r: number) {
+  return r >= 0 ? "text-emerald-500" : "text-red-400";
+}
+
+function SummaryTable({ backtests }: { backtests: Backtest[] }) {
+  const nifty = backtests.filter(b => b.symbol === "NIFTY 50" && b.status === "completed");
+  const bank  = backtests.filter(b => b.symbol === "NIFTY BANK" && b.status === "completed");
+  const names = Array.from(new Set([...nifty, ...bank].map(b => b.strategyName))).sort();
+
+  const niftyMap = Object.fromEntries(nifty.map(b => [b.strategyName, b]));
+  const bankMap  = Object.fromEntries(bank.map(b  => [b.strategyName, b]));
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold tracking-tight">Strategy Win Rate Comparison</h2>
+        <p className="text-xs text-muted-foreground">All strategies backtested on 5 years daily data (2021–2026) · Futures mode · ₹5L capital · ATR stop</p>
+      </div>
+      <Card>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-border bg-muted/30">
+                <th className="text-left py-2.5 px-4 font-semibold">Strategy</th>
+                <th className="text-center py-2.5 px-3 font-semibold text-blue-400" colSpan={3}>NIFTY 50</th>
+                <th className="w-px bg-border" />
+                <th className="text-center py-2.5 px-3 font-semibold text-violet-400" colSpan={3}>NIFTY BANK</th>
+              </tr>
+              <tr className="border-b border-border text-muted-foreground bg-muted/10">
+                <th className="text-left py-1.5 px-4" />
+                <th className="text-right py-1.5 px-3">Win Rate</th>
+                <th className="text-right py-1.5 px-3">Return</th>
+                <th className="text-right py-1.5 px-3">Trades</th>
+                <th className="w-px bg-border" />
+                <th className="text-right py-1.5 px-3">Win Rate</th>
+                <th className="text-right py-1.5 px-3">Return</th>
+                <th className="text-right py-1.5 px-3">Trades</th>
+              </tr>
+            </thead>
+            <tbody>
+              {names.map((name, i) => {
+                const n = niftyMap[name];
+                const b = bankMap[name];
+                return (
+                  <tr key={name} className={`border-b border-border/40 last:border-0 hover:bg-muted/20 transition-colors ${i % 2 === 0 ? "" : "bg-muted/5"}`}>
+                    <td className="py-2 px-4 font-medium">{name}</td>
+                    <td className={`py-2 px-3 text-right tabular-nums ${n ? wrColor(n.winRate ?? 0) : "text-muted-foreground"}`}>
+                      {n ? (n.winRate ?? 0).toFixed(1) + "%" : "—"}
+                    </td>
+                    <td className={`py-2 px-3 text-right tabular-nums ${n ? retColor(n.totalReturn ?? 0) : "text-muted-foreground"}`}>
+                      {n ? (n.totalReturn ?? 0 >= 0 ? "+" : "") + (n.totalReturn ?? 0).toFixed(1) + "%" : "—"}
+                    </td>
+                    <td className="py-2 px-3 text-right tabular-nums text-muted-foreground">{n?.totalTrades ?? "—"}</td>
+                    <td className="w-px bg-border/40" />
+                    <td className={`py-2 px-3 text-right tabular-nums ${b ? wrColor(b.winRate ?? 0) : "text-muted-foreground"}`}>
+                      {b ? (b.winRate ?? 0).toFixed(1) + "%" : "—"}
+                    </td>
+                    <td className={`py-2 px-3 text-right tabular-nums ${b ? retColor(b.totalReturn ?? 0) : "text-muted-foreground"}`}>
+                      {b ? (b.totalReturn ?? 0 >= 0 ? "+" : "") + (b.totalReturn ?? 0).toFixed(1) + "%" : "—"}
+                    </td>
+                    <td className="py-2 px-3 text-right tabular-nums text-muted-foreground">{b?.totalTrades ?? "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-border bg-muted/20">
+                <td className="py-2 px-4 font-semibold text-muted-foreground text-xs uppercase tracking-wider">Average</td>
+                {[nifty, bank].map((group, gi) => {
+                  const avg = (key: keyof Backtest) => {
+                    const vals = group.filter(b => b[key] != null).map(b => b[key] as number);
+                    return vals.length ? vals.reduce((a, v) => a + v, 0) / vals.length : 0;
+                  };
+                  const avgWR  = avg("winRate");
+                  const avgRet = avg("totalReturn");
+                  return (
+                    <>
+                      <td key={`wr-${gi}`} className={`py-2 px-3 text-right tabular-nums font-bold ${wrColor(avgWR)}`}>
+                        {avgWR.toFixed(1)}%
+                      </td>
+                      <td key={`ret-${gi}`} className={`py-2 px-3 text-right tabular-nums font-bold ${retColor(avgRet)}`}>
+                        {(avgRet >= 0 ? "+" : "") + avgRet.toFixed(1)}%
+                      </td>
+                      <td key={`tr-${gi}`} className="py-2 px-3" />
+                      {gi === 0 && <td key="div" className="w-px bg-border/40" />}
+                    </>
+                  );
+                })}
+              </tr>
+            </tfoot>
+          </table>
+        </CardContent>
+      </Card>
+      <p className="text-xs text-muted-foreground text-center">
+        Click any strategy in the history list to view full equity curve, drawdown chart and trade log.
+      </p>
+    </div>
+  );
+}
+
 export default function BacktestPage() {
   const { toast } = useToast();
   const [strategyId, setStrategyId] = useState("");
@@ -464,15 +571,19 @@ export default function BacktestPage() {
 
         <div className="lg:col-span-3">
           {!activeBt && (
-            <Card className="h-full">
-              <CardContent className="h-full flex flex-col items-center justify-center py-20">
-                <FlaskConical className="w-12 h-12 text-muted-foreground mb-4" />
-                <h3 className="text-lg font-semibold mb-1">No backtest selected</h3>
-                <p className="text-sm text-muted-foreground text-center max-w-sm">
-                  Choose a strategy, symbol, interval and date range on the left, then click Run Backtest to simulate performance on historical data.
-                </p>
-              </CardContent>
-            </Card>
+            backtests.length > 0 ? (
+              <SummaryTable backtests={backtests} />
+            ) : (
+              <Card className="h-full">
+                <CardContent className="h-full flex flex-col items-center justify-center py-20">
+                  <FlaskConical className="w-12 h-12 text-muted-foreground mb-4" />
+                  <h3 className="text-lg font-semibold mb-1">No backtest selected</h3>
+                  <p className="text-sm text-muted-foreground text-center max-w-sm">
+                    Choose a strategy, symbol, interval and date range on the left, then click Run Backtest to simulate performance on historical data.
+                  </p>
+                </CardContent>
+              </Card>
+            )
           )}
 
           {activeBt && (
