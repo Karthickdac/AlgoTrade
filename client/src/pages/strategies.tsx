@@ -29,6 +29,12 @@ const strategyIcons: Record<string, any> = {
   ema_pullback:       TrendingUp,
 };
 
+const CANONICAL_TYPES = new Set([
+  "ema_crossover", "orb", "vwap_reversion", "supertrend", "rsi_mean_reversion",
+  "bollinger_bands", "oi_analysis", "options_scalper", "gamma_scalper",
+  "ai_prediction", "multi_trend", "ema_pullback",
+]);
+
 const HIGH_WIN_RATE_TYPES = new Set(["multi_trend", "ema_pullback"]);
 
 const EXPECTED_WIN_RATES: Record<string, string> = {
@@ -38,12 +44,16 @@ const EXPECTED_WIN_RATES: Record<string, string> = {
   ai_prediction:"52–60%",
 };
 
+const INSTRUMENTS = ["NIFTY", "BANKNIFTY"] as const;
+
 export default function StrategiesPage() {
-  const { data: strategies = [], isLoading } = useQuery<Strategy[]>({
+  const { data: allStrategies = [], isLoading } = useQuery<Strategy[]>({
     queryKey: ["/api/strategies"],
   });
   const { toast } = useToast();
   const [, navigate] = useLocation();
+
+  const strategies = allStrategies.filter(s => CANONICAL_TYPES.has(s.type));
 
   const toggleMutation = useMutation({
     mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
@@ -60,7 +70,8 @@ export default function StrategiesPage() {
 
   const instrumentMutation = useMutation({
     mutationFn: async ({ id, instrument }: { id: string; instrument: string }) => {
-      await apiRequest("PATCH", `/api/strategies/${id}`, { instrument });
+      const res = await apiRequest("PATCH", `/api/strategies/${id}`, { instrument });
+      return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
@@ -84,9 +95,7 @@ export default function StrategiesPage() {
   }
 
   const highWinRate = strategies.filter(s => HIGH_WIN_RATE_TYPES.has(s.type));
-  const standard = strategies.filter(s => !HIGH_WIN_RATE_TYPES.has(s.type));
-
-  const INSTRUMENTS = ["NIFTY", "BANKNIFTY"];
+  const standard    = strategies.filter(s => !HIGH_WIN_RATE_TYPES.has(s.type));
 
   const StrategyCard = ({ strategy }: { strategy: Strategy }) => {
     const Icon = strategyIcons[strategy.type] || TrendingUp;
@@ -95,15 +104,16 @@ export default function StrategiesPage() {
     const isHighWR = HIGH_WIN_RATE_TYPES.has(strategy.type);
     const expectedWR = EXPECTED_WIN_RATES[strategy.type];
     const displayWinRate = strategy.totalTrades && strategy.totalTrades > 0
-      ? strategy.winRate?.toFixed(1) + "%"
+      ? (strategy.winRate ?? 0).toFixed(1) + "%"
       : expectedWR ?? "—";
+    const currentInstrument = strategy.instrument ?? "NIFTY";
 
     return (
       <Card
         className={`hover-elevate transition-all ${isHighWR ? "ring-1 ring-amber-500/40" : ""}`}
         data-testid={`card-strategy-${strategy.id}`}
       >
-        <CardContent className="p-5">
+        <CardContent className="p-5 flex flex-col gap-4">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-start gap-3 min-w-0">
               <div className={`mt-0.5 flex items-center justify-center w-10 h-10 rounded-lg shrink-0 ${strategy.isActive ? "bg-primary/10" : "bg-muted"}`}>
@@ -130,41 +140,48 @@ export default function StrategiesPage() {
             />
           </div>
 
-          <div className="mt-4 grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
-              <p className="text-xs text-muted-foreground">Win Rate</p>
-              <p className={`text-sm font-semibold tabular-nums ${strategy.totalTrades && strategy.totalTrades > 0 ? (strategy.winRate ?? 0) >= 50 ? "text-emerald-500" : "text-red-500" : ""}`}
-                data-testid={`text-win-rate-${strategy.id}`}>
+              <p className="text-[11px] text-muted-foreground mb-0.5">Win Rate</p>
+              <p
+                className={`text-sm font-semibold tabular-nums ${strategy.totalTrades && strategy.totalTrades > 0 ? (strategy.winRate ?? 0) >= 50 ? "text-emerald-500" : "text-red-500" : ""}`}
+                data-testid={`text-win-rate-${strategy.id}`}
+              >
                 {displayWinRate}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">P&L</p>
+              <p className="text-[11px] text-muted-foreground mb-0.5">P&L</p>
               <p className={`text-sm font-semibold tabular-nums ${isPositive ? "text-emerald-500" : "text-red-500"}`} data-testid={`text-pnl-${strategy.id}`}>
                 {strategy.totalTrades ? (isPositive ? "+" : "") + pnl.toLocaleString("en-IN") : "—"}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Trades</p>
+              <p className="text-[11px] text-muted-foreground mb-0.5">Trades</p>
               <p className="text-sm font-semibold tabular-nums">{strategy.totalTrades || "—"}</p>
             </div>
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center rounded-md border border-border overflow-hidden text-xs" data-testid={`toggle-instrument-${strategy.id}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-muted-foreground font-medium">Product:</span>
+              <div
+                className="flex items-center rounded-md border border-border overflow-hidden text-[11px] font-semibold"
+                data-testid={`toggle-instrument-${strategy.id}`}
+              >
                 {INSTRUMENTS.map(inst => (
                   <button
                     key={inst}
                     onClick={() => {
-                      if (strategy.instrument !== inst) {
+                      if (currentInstrument !== inst) {
                         instrumentMutation.mutate({ id: strategy.id, instrument: inst });
                       }
                     }}
-                    className={`px-2 py-0.5 transition-colors font-medium ${
-                      strategy.instrument === inst
+                    disabled={instrumentMutation.isPending}
+                    className={`px-2.5 py-1 transition-colors ${
+                      currentInstrument === inst
                         ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:bg-muted"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
                     }`}
                     data-testid={`button-instrument-${inst.toLowerCase()}-${strategy.id}`}
                   >
@@ -172,14 +189,14 @@ export default function StrategiesPage() {
                   </button>
                 ))}
               </div>
-              <Badge variant={strategy.isActive ? "default" : "secondary"} className="text-xs">
+              <Badge variant={strategy.isActive ? "default" : "secondary"} className="text-[11px]">
                 {strategy.isActive ? "Running" : "Stopped"}
               </Badge>
             </div>
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 text-xs gap-1.5"
+              className="h-7 text-xs gap-1.5 shrink-0"
               onClick={() => navigate(`/backtest?strategyId=${strategy.id}`)}
               data-testid={`button-backtest-${strategy.id}`}
             >
