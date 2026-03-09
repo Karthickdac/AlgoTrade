@@ -8,6 +8,7 @@ import { z } from "zod";
 import * as zerodha from "./zerodha";
 import { TRACKED_INSTRUMENTS } from "./zerodha";
 import * as nse from "./nse";
+import { getBrokerAdapter, connectBrokerDirect, SUPPORTED_BROKERS } from "./broker-adapter";
 import { runBacktest, generateSignals, DEFAULT_PARAMS, type Candle } from "./backtest";
 
 let schedulerStarted = false;
@@ -108,6 +109,10 @@ export async function registerRoutes(
 ): Promise<Server> {
   setupAuth(app);
 
+  app.get("/api/brokers/supported", (_req, res) => {
+    res.json(SUPPORTED_BROKERS);
+  });
+
   app.get("/api/brokers", requireAuth, async (req, res) => {
     const user = req.user as any;
     const connections = await storage.getBrokerConnections(user.id);
@@ -116,10 +121,41 @@ export async function registerRoutes(
 
   app.post("/api/brokers", requireAuth, async (req, res) => {
     const user = req.user as any;
-    const parsed = insertBrokerSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: "Invalid data" });
-    const conn = await storage.createBrokerConnection(user.id, parsed.data);
+    const { broker, apiKey, apiSecret, extra } = req.body;
+    if (!broker || !apiKey) return res.status(400).json({ message: "broker and apiKey are required" });
+    const conn = await storage.createBrokerConnection(user.id, {
+      broker,
+      apiKey,
+      apiSecret: apiSecret ?? "",
+      extra: extra ?? {},
+    });
     res.json(sanitizeBroker(conn));
+  });
+
+  app.post("/api/brokers/:id/connect", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const rawConn = await storage.getBrokerConnectionRaw(req.params.id, user.id);
+    if (!rawConn) return res.status(404).json({ message: "Broker not found" });
+    if (rawConn.broker === "zerodha") {
+      return res.status(400).json({ message: "Zerodha uses OAuth login, not direct connect" });
+    }
+    try {
+      const extra: Record<string, string> = {
+        ...(rawConn.extra ?? {}),
+        ...req.body,
+        clientId: rawConn.extra?.clientId ?? req.body.clientId ?? "",
+        clientCode: rawConn.apiSecret ?? req.body.clientCode ?? "",
+      };
+      const { accessToken } = await connectBrokerDirect(rawConn.broker, rawConn.apiKey, extra);
+      await storage.updateBrokerConnection(rawConn.id, user.id, {
+        accessToken,
+        isActive: true,
+        lastConnected: new Date(),
+      });
+      res.json({ message: "Connected successfully" });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
   });
 
   app.patch("/api/brokers/:id", requireAuth, async (req, res) => {
@@ -277,6 +313,36 @@ export async function registerRoutes(
     } catch (err: any) {
       handleZerodhaError(err, res);
     }
+  });
+
+  async function getActiveBrokerAdapter(userId: string) {
+    const conns = await storage.getBrokerConnections(userId);
+    const active = conns.find(c => c.isActive && c.accessToken);
+    return active ? { conn: active, adapter: getBrokerAdapter(active) } : null;
+  }
+
+  app.get("/api/broker/margins", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const result = await getActiveBrokerAdapter(user.id);
+    if (!result?.adapter) return res.status(400).json({ message: "No active broker connection" });
+    try { res.json(await result.adapter.getMargins()); }
+    catch (err: any) { res.status(500).json({ message: err.message }); }
+  });
+
+  app.get("/api/broker/positions", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const result = await getActiveBrokerAdapter(user.id);
+    if (!result?.adapter) return res.status(400).json({ message: "No active broker connection" });
+    try { res.json(await result.adapter.getPositions()); }
+    catch (err: any) { res.status(500).json({ message: err.message }); }
+  });
+
+  app.get("/api/broker/orders", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const result = await getActiveBrokerAdapter(user.id);
+    if (!result?.adapter) return res.status(400).json({ message: "No active broker connection" });
+    try { res.json(await result.adapter.getOrders()); }
+    catch (err: any) { res.status(500).json({ message: err.message }); }
   });
 
   app.get("/api/strategies", requireAuth, async (req, res) => {
@@ -727,11 +793,19 @@ export async function registerRoutes(
     schedulerStarted = true;
     setInterval(async () => {
       try {
-        const connections = await storage.getAllActiveZerodhaConnections();
-        for (const conn of connections) {
-          if (!conn.accessToken) continue;
-          await fetchAndStoreMarketData(conn.userId, conn.apiKey, conn.accessToken).catch(err => {
-            console.error(`[scheduler] market fetch failed for user ${conn.userId}:`, err.message);
+        const connections = await storage.getAllActiveConnections();
+        const zerodhaConns = connections.filter(c => c.broker === "zerodha" && c.accessToken);
+        const nonZerodhaUserIds = Array.from(new Set(
+          connections.filter(c => c.broker !== "zerodha").map(c => c.userId)
+        ));
+        for (const conn of zerodhaConns) {
+          await fetchAndStoreMarketData(conn.userId, conn.apiKey, conn.accessToken!).catch(err => {
+            console.error(`[scheduler] Zerodha market fetch failed for user ${conn.userId}:`, err.message);
+          });
+        }
+        for (const userId of nonZerodhaUserIds) {
+          await fetchAndStoreNseData(userId).catch(err => {
+            console.error(`[scheduler] NSE/Yahoo market fetch failed for user ${userId}:`, err.message);
           });
         }
       } catch (err: any) {
@@ -742,7 +816,7 @@ export async function registerRoutes(
 
     setInterval(async () => {
       try {
-        const connections = await storage.getAllActiveZerodhaConnections();
+        const connections = await storage.getAllActiveConnections();
         const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
         for (const conn of connections) {
           await storage.pruneMarketData(conn.userId, cutoff).catch(() => {});
@@ -753,7 +827,7 @@ export async function registerRoutes(
     setInterval(async () => {
       if (!isNseMarketOpen()) return;
       try {
-        const allUsers = await storage.getAllActiveZerodhaConnections();
+        const allUsers = await storage.getAllActiveConnections();
         const uniqueUserIds = Array.from(new Set(allUsers.map(c => c.userId)));
         const allStrategies: any[] = [];
         for (const userId of uniqueUserIds) {
@@ -911,23 +985,27 @@ export async function registerRoutes(
             const takeProfitPrice = side === "BUY" ? entryPrice + tpPoints : entryPrice - tpPoints;
 
             try {
-              const conn = await getActiveZerodhaConnection(strategy.userId);
-              if (conn) {
-                const yr = new Date().getFullYear().toString().slice(-2);
-                const mo = String(new Date().getMonth() + 1).padStart(2, "0");
-                const tradingSymbol = strategy.instrument === "BANKNIFTY"
-                  ? `BANKNIFTY${yr}${mo}FUT` : `NIFTY${yr}${mo}FUT`;
-                const order = await zerodha.placeOrder(conn.apiKey, conn.accessToken!, {
-                  tradingsymbol: tradingSymbol,
-                  exchange: "NFO",
-                  transaction_type: side,
-                  order_type: "MARKET",
-                  quantity: lotSize,
-                  product: "MIS",
-                  validity: "DAY",
-                });
-                state.lastOrderId = order?.order_id ?? null;
-                console.log(`[live] ${strategy.name}: Zerodha ${side} order placed - ${tradingSymbol}`);
+              const userConns = await storage.getBrokerConnections(strategy.userId);
+              const activeConn = userConns.find(c => c.isActive && c.accessToken);
+              if (activeConn) {
+                const adapter = getBrokerAdapter(activeConn);
+                if (adapter) {
+                  const yr = new Date().getFullYear().toString().slice(-2);
+                  const mo = String(new Date().getMonth() + 1).padStart(2, "0");
+                  const tradingSymbol = strategy.instrument === "BANKNIFTY"
+                    ? `BANKNIFTY${yr}${mo}FUT` : `NIFTY${yr}${mo}FUT`;
+                  const order = await adapter.placeOrder({
+                    tradingsymbol: tradingSymbol,
+                    exchange: "NFO",
+                    transaction_type: side,
+                    order_type: "MARKET",
+                    quantity: lotSize,
+                    product: "MIS",
+                    validity: "DAY",
+                  });
+                  state.lastOrderId = order?.order_id ?? null;
+                  console.log(`[live] ${strategy.name}: ${activeConn.broker} ${side} order placed - ${tradingSymbol}`);
+                }
               }
             } catch (orderErr: any) {
               state.error = `Order failed: ${orderErr.message}`;

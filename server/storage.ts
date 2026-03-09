@@ -18,6 +18,7 @@ export interface IStorage {
   getBrokerConnections(userId: string): Promise<BrokerConnection[]>;
   getBrokerConnectionRaw(id: string, userId: string): Promise<BrokerConnection | undefined>;
   getAllActiveZerodhaConnections(): Promise<BrokerConnection[]>;
+  getAllActiveConnections(): Promise<BrokerConnection[]>;
   createBrokerConnection(userId: string, broker: InsertBroker): Promise<BrokerConnection>;
   updateBrokerConnection(id: string, userId: string, data: Partial<BrokerConnection>): Promise<BrokerConnection | undefined>;
   deleteBrokerConnection(id: string, userId: string): Promise<void>;
@@ -83,6 +84,12 @@ export class DatabaseStorage implements IStorage {
         eq(brokerConnections.broker, "zerodha"),
         eq(brokerConnections.isActive, true),
       )
+    );
+  }
+
+  async getAllActiveConnections(): Promise<BrokerConnection[]> {
+    return db.select().from(brokerConnections).where(
+      eq(brokerConnections.isActive, true)
     );
   }
 

@@ -17,11 +17,12 @@ export const brokerConnections = pgTable("broker_connections", {
   userId: varchar("user_id").notNull(),
   broker: text("broker").notNull(),
   apiKey: text("api_key").notNull(),
-  apiSecret: text("api_secret").notNull(),
+  apiSecret: text("api_secret").notNull().default(""),
   accessToken: text("access_token"),
   isActive: boolean("is_active").notNull().default(false),
   balance: real("balance").default(0),
   lastConnected: timestamp("last_connected"),
+  extra: jsonb("extra").$type<Record<string, string>>().default({}),
 });
 
 export const strategies = pgTable("strategies", {
@@ -141,7 +142,8 @@ export const insertBrokerSchema = createInsertSchema(brokerConnections).pick({
   broker: true,
   apiKey: true,
   apiSecret: true,
-});
+  extra: true,
+}).partial({ apiSecret: true, extra: true });
 
 export const insertStrategySchema = createInsertSchema(strategies).pick({
   name: true,
