@@ -480,6 +480,42 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/market/ticks", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    try {
+      const conn = await getActiveZerodhaConnection(user.id);
+      if (conn) {
+        try {
+          const quoteKeys = TRACKED_INSTRUMENTS.map(i => i.quoteKey);
+          const quotes = await zerodha.getQuotes(conn.apiKey, conn.accessToken!, quoteKeys);
+          const result = TRACKED_INSTRUMENTS.map(instr => {
+            const q = quotes[instr.quoteKey];
+            if (!q) return null;
+            return {
+              symbol: instr.symbol,
+              exchange: instr.exchange,
+              source: "zerodha",
+              ltp: q.last_price,
+              open: q.ohlc?.open ?? 0,
+              high: q.ohlc?.high ?? 0,
+              low: q.ohlc?.low ?? 0,
+              close: q.ohlc?.close ?? 0,
+              change: q.last_price - (q.ohlc?.close ?? q.last_price),
+              changePct: q.ohlc?.close ? ((q.last_price - q.ohlc.close) / q.ohlc.close) * 100 : 0,
+              volume: q.volume ?? 0,
+            };
+          }).filter(Boolean);
+          return res.json(result);
+        } catch {
+        }
+      }
+      const ticks = await nse.getNseIndexTicks();
+      res.json(ticks);
+    } catch (err: any) {
+      res.json([]);
+    }
+  });
+
   app.get("/api/market-data/quotes", requireAuth, async (req, res) => {
     const user = req.user as any;
     const quotes = await storage.getLatestQuotes(user.id);
