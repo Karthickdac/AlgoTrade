@@ -7,6 +7,7 @@ import { insertBrokerSchema, insertRiskSettingsSchema } from "@shared/schema";
 import { z } from "zod";
 import * as zerodha from "./zerodha";
 import { TRACKED_INSTRUMENTS } from "./zerodha";
+import * as nse from "./nse";
 
 let schedulerStarted = false;
 
@@ -365,12 +366,20 @@ export async function registerRoutes(
   app.post("/api/market-data/fetch", requireAuth, async (req, res) => {
     const user = req.user as any;
     const conn = await getActiveZerodhaConnection(user.id);
-    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
-    try {
-      const result = await fetchAndStoreMarketData(user.id, conn.apiKey, conn.accessToken!);
-      res.json(result);
-    } catch (err: any) {
-      handleZerodhaError(err, res);
+    if (conn) {
+      try {
+        const result = await fetchAndStoreMarketData(user.id, conn.apiKey, conn.accessToken!);
+        res.json(result);
+      } catch (err: any) {
+        handleZerodhaError(err, res);
+      }
+    } else {
+      try {
+        const result = await fetchAndStoreNseData(user.id);
+        res.json(result);
+      } catch (err: any) {
+        res.status(500).json({ message: err.message });
+      }
     }
   });
 
@@ -383,10 +392,6 @@ export async function registerRoutes(
   app.get("/api/market-data/stream", requireAuth, async (req, res) => {
     const user = req.user as any;
     const conn = await getActiveZerodhaConnection(user.id);
-    if (!conn) {
-      res.status(400).json({ message: "No active Zerodha connection" });
-      return;
-    }
 
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
@@ -400,28 +405,52 @@ export async function registerRoutes(
       res.write(`data: ${JSON.stringify(data)}\n\n`);
     };
 
+    const pollZerodha = async () => {
+      const quoteKeys = TRACKED_INSTRUMENTS.map(i => i.quoteKey);
+      const quotes = await zerodha.getQuotes(conn!.apiKey, conn!.accessToken!, quoteKeys);
+      const ticks: Record<string, any> = {};
+      for (const instr of TRACKED_INSTRUMENTS) {
+        const q = quotes[instr.quoteKey];
+        if (!q) continue;
+        ticks[instr.symbol] = {
+          symbol: instr.symbol,
+          exchange: instr.exchange,
+          source: "zerodha",
+          ltp: q.last_price,
+          open: q.ohlc.open,
+          high: q.ohlc.high,
+          low: q.ohlc.low,
+          close: q.ohlc.close,
+          change: q.last_price - q.ohlc.close,
+          changePct: ((q.last_price - q.ohlc.close) / q.ohlc.close) * 100,
+          volume: q.volume || 0,
+          oi: q.oi || 0,
+          timestamp: q.timestamp || new Date().toISOString(),
+        };
+      }
+      return ticks;
+    };
+
+    const pollNse = async () => {
+      const nseTicks = await nse.getNseIndexTicks();
+      const ticks: Record<string, any> = {};
+      for (const t of nseTicks) {
+        ticks[t.symbol] = { ...t, source: "nse" };
+      }
+      return ticks;
+    };
+
     const poll = async () => {
       try {
-        const quoteKeys = TRACKED_INSTRUMENTS.map(i => i.quoteKey);
-        const quotes = await zerodha.getQuotes(conn.apiKey, conn.accessToken!, quoteKeys);
-        const ticks: Record<string, any> = {};
-        for (const instr of TRACKED_INSTRUMENTS) {
-          const q = quotes[instr.quoteKey];
-          if (!q) continue;
-          ticks[instr.symbol] = {
-            symbol: instr.symbol,
-            exchange: instr.exchange,
-            ltp: q.last_price,
-            open: q.ohlc.open,
-            high: q.ohlc.high,
-            low: q.ohlc.low,
-            close: q.ohlc.close,
-            change: q.last_price - q.ohlc.close,
-            changePct: ((q.last_price - q.ohlc.close) / q.ohlc.close) * 100,
-            volume: q.volume || 0,
-            oi: q.oi || 0,
-            timestamp: q.timestamp || new Date().toISOString(),
-          };
+        let ticks: Record<string, any>;
+        if (conn) {
+          try {
+            ticks = await pollZerodha();
+          } catch {
+            ticks = await pollNse();
+          }
+        } else {
+          ticks = await pollNse();
         }
         sendEvent({ type: "tick", data: ticks });
       } catch (err: any) {
@@ -430,7 +459,7 @@ export async function registerRoutes(
     };
 
     await poll();
-    const timer = setInterval(poll, 2000);
+    const timer = setInterval(poll, 3000);
 
     const cleanup = () => {
       clearInterval(timer);
@@ -571,6 +600,47 @@ export async function registerRoutes(
       symbols: TRACKED_INSTRUMENTS.map(i => i.symbol),
       quotes: quoteRows.length,
       candles: totalCandles,
+    };
+  }
+
+  async function fetchAndStoreNseData(userId: string) {
+    const SYMBOLS = ["NIFTY 50", "NIFTY BANK"];
+    const ALL_INTERVALS = ["minute", "5minute", "15minute", "60minute", "day"];
+    let totalCandles = 0;
+
+    const ticks = await nse.getNseIndexTicks();
+    const quoteRows = ticks.map(t => ({
+      symbol: t.symbol,
+      exchange: t.exchange,
+      interval: "quote",
+      timestamp: new Date(t.timestamp),
+      open: t.open,
+      high: t.high,
+      low: t.low,
+      close: t.ltp,
+      volume: t.volume,
+      oi: 0,
+    }));
+    await storage.saveMarketCandles(userId, quoteRows);
+
+    for (const sym of SYMBOLS) {
+      for (const iv of ALL_INTERVALS) {
+        try {
+          const candles = await nse.getNseCandles(sym, iv);
+          await storage.saveMarketCandles(userId, candles);
+          totalCandles += candles.length;
+        } catch (err: any) {
+          console.error(`[nse] ${sym} ${iv} fetch failed:`, err.message);
+        }
+      }
+    }
+
+    return {
+      saved: totalCandles + quoteRows.length,
+      symbols: SYMBOLS,
+      quotes: quoteRows.length,
+      candles: totalCandles,
+      source: "nse",
     };
   }
 

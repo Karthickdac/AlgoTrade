@@ -27,6 +27,7 @@ const SYMBOLS = ["NIFTY 50", "NIFTY BANK"];
 interface LiveTick {
   symbol: string;
   exchange: string;
+  source: "nse" | "zerodha";
   ltp: number;
   open: number;
   high: number;
@@ -88,7 +89,15 @@ function QuoteCard({ tick, isLive }: { tick: LiveTick; isLive: boolean }) {
             </div>
           </div>
           <div className="text-right space-y-1">
-            <Badge variant="outline" className="text-xs">{tick.exchange}</Badge>
+            <div className="flex flex-col items-end gap-1">
+              <Badge variant="outline" className="text-xs">{tick.exchange}</Badge>
+              <Badge
+                className={`text-[10px] px-1.5 py-0 ${tick.source === "zerodha" ? "bg-blue-600/20 text-blue-400 border-blue-600/30" : "bg-orange-600/20 text-orange-400 border-orange-600/30"}`}
+                variant="outline"
+              >
+                {tick.source === "zerodha" ? "Zerodha" : "NSE India"}
+              </Badge>
+            </div>
             <div className="text-xs text-muted-foreground space-y-0.5 mt-1">
               <p>H: <span className="text-emerald-500 font-medium">{tick.high.toLocaleString("en-IN")}</span></p>
               <p>L: <span className="text-red-500 font-medium">{tick.low.toLocaleString("en-IN")}</span></p>
@@ -132,7 +141,6 @@ export default function MarketPage() {
 
   const { data: candles = [], isLoading: candlesLoading } = useQuery<MarketData[]>({
     queryKey: ["/api/market-data/candles", symbol, interval],
-    enabled: brokerConnected,
     refetchInterval: 60000,
     queryFn: async () => {
       const res = await fetch(
@@ -176,20 +184,17 @@ export default function MarketPage() {
       setStreamConnected(false);
       es.close();
       esRef.current = null;
-      setTimeout(() => {
-        if (brokerConnected) connectStream();
-      }, 5000);
+      setTimeout(connectStream, 6000);
     };
-  }, [brokerConnected]);
+  }, []);
 
   useEffect(() => {
-    if (!brokerConnected) return;
     connectStream();
     return () => {
       esRef.current?.close();
       esRef.current = null;
     };
-  }, [brokerConnected, connectStream]);
+  }, [connectStream]);
 
   const fetchMutation = useMutation({
     mutationFn: async () => {
@@ -226,28 +231,9 @@ export default function MarketPage() {
   const firstCandle = candles[0];
   const latestCandle = candles[candles.length - 1];
 
-  if (!brokerConnected) {
-    return (
-      <div className="p-6 space-y-6 overflow-auto h-full">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Market Data</h1>
-          <p className="text-sm text-muted-foreground">Live Nifty and BankNifty quotes and candles from Zerodha</p>
-        </div>
-        <Card>
-          <CardContent className="p-12 text-center">
-            <Plug className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-1">Connect your broker</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              Connect and login to Zerodha to fetch live market data
-            </p>
-            <Link href="/brokers">
-              <Button><Plug className="w-4 h-4 mr-2" />Connect Broker</Button>
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
+  const sourceLabel = activeTicks.length > 0 && activeTicks[0].source === "zerodha"
+    ? "Zerodha"
+    : "NSE India";
 
   return (
     <div className="p-6 space-y-6 overflow-auto h-full">
@@ -255,19 +241,30 @@ export default function MarketPage() {
         <div className="flex items-center gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight" data-testid="text-market-title">Market Data</h1>
-            <p className="text-sm text-muted-foreground">NIFTY 50 &amp; NIFTY BANK — updating every 2 seconds</p>
+            <p className="text-sm text-muted-foreground">
+              NIFTY 50 &amp; NIFTY BANK — live from {sourceLabel}, updating every 3s
+            </p>
           </div>
           <LiveBadge connected={streamConnected} />
         </div>
-        <Button
-          onClick={() => fetchMutation.mutate()}
-          disabled={fetchMutation.isPending}
-          variant="secondary"
-          data-testid="button-fetch-market"
-        >
-          <RefreshCw className={`w-4 h-4 mr-2 ${fetchMutation.isPending ? "animate-spin" : ""}`} />
-          {fetchMutation.isPending ? "Storing..." : "Store to DB"}
-        </Button>
+        <div className="flex items-center gap-2">
+          {!brokerConnected && (
+            <Link href="/brokers">
+              <Button variant="ghost" size="sm" className="text-muted-foreground">
+                <Plug className="w-3.5 h-3.5 mr-2" />Connect Broker for OI & Volume
+              </Button>
+            </Link>
+          )}
+          <Button
+            onClick={() => fetchMutation.mutate()}
+            disabled={fetchMutation.isPending}
+            variant="secondary"
+            data-testid="button-fetch-market"
+          >
+            <Database className={`w-4 h-4 mr-2 ${fetchMutation.isPending ? "animate-spin" : ""}`} />
+            {fetchMutation.isPending ? "Storing..." : "Store to DB"}
+          </Button>
+        </div>
       </div>
 
       {streamError && (
