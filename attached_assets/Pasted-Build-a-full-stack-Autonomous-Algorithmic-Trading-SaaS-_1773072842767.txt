@@ -1,0 +1,471 @@
+Build a full-stack Autonomous Algorithmic Trading SaaS platform that executes trades automatically for Nifty and BankNifty.
+
+The system must support fully automated trading without manual intervention. Users only connect their broker and activate strategies.
+
+TECH STACK
+
+Frontend:
+
+React + TailwindCSS
+
+Backend:
+
+Python FastAPI
+
+Realtime:
+
+WebSockets for market data
+
+Database:
+
+PostgreSQL for platform data
+
+TimescaleDB for historical market data
+
+Redis for caching and tick streaming
+
+Authentication:
+
+JWT authentication
+
+SYSTEM GOAL
+
+Create a completely autonomous trading platform where:
+
+Market data streams continuously  
+
+Strategies analyze data automatically  
+
+Trade signals are generated automatically  
+
+Orders are executed automatically through broker APIs  
+
+CORE MODULES
+
+1. USER MANAGEMENT
+
+Create a full authentication system.
+
+Features:
+
+User signup
+
+Login
+
+Password reset
+
+User profile
+
+API key storage
+
+Role-based access
+
+User roles:
+
+Trader
+
+Admin
+
+2. BROKER INTEGRATION
+
+Integrate broker APIs to place automated orders.
+
+Support brokers:
+
+Zerodha Kite API
+
+Upstox API
+
+Angel One SmartAPI
+
+Features:
+
+Connect broker account using API keys
+
+Fetch account balance
+
+Fetch positions
+
+Place orders
+
+Modify orders
+
+Cancel orders
+
+Track order status
+
+3. MARKET DATA ENGINE
+
+Create a real-time market data streaming service.
+
+Fetch live data for:
+
+Nifty
+
+BankNifty
+
+Option chain
+
+ATM options
+
+Volume
+
+Open interest
+
+Use WebSocket streaming.
+
+Store historical OHLC data in TimescaleDB.
+
+Cache tick data in Redis.
+
+4. AUTONOMOUS STRATEGY ENGINE
+
+Create a strategy engine that continuously processes market data.
+
+Strategies must run automatically without user input.
+
+Strategy engine pipeline:
+
+Market Data
+
+→ Indicator calculation
+
+→ Strategy logic
+
+→ Trade signal
+
+5. IMPLEMENT THESE STRATEGIES
+
+Strategy 1 — EMA Crossover
+
+Indicators:
+
+9 EMA
+
+21 EMA
+
+Rules:
+
+Buy when 9 EMA crosses above 21 EMA
+
+Sell when 9 EMA crosses below 21 EMA
+
+Stop loss: 20 points
+
+Target: 40 points
+
+Strategy 2 — Opening Range Breakout
+
+Calculate high and low of first 15 minutes.
+
+Rules:
+
+Buy above range high
+
+Sell below range low
+
+Stop loss: midpoint
+
+Target: 2x risk
+
+Strategy 3 — VWAP Mean Reversion
+
+Indicators:
+
+VWAP
+
+RSI
+
+Rules:
+
+Buy when price below VWAP and RSI < 30
+
+Sell when price above VWAP and RSI > 70
+
+Strategy 4 — Supertrend Trend Following
+
+Indicator:
+
+Supertrend
+
+Rules:
+
+Buy when price crosses above Supertrend
+
+Sell when price crosses below Supertrend
+
+Strategy 5 — RSI Volume Breakout
+
+Indicators:
+
+RSI
+
+Volume spike
+
+Rules:
+
+Buy when RSI > 60 and volume spike > 150%
+
+Sell when RSI < 40 and support breaks
+
+Strategy 6 — Bollinger Band Reversal
+
+Indicators:
+
+Bollinger Bands
+
+RSI
+
+Rules:
+
+Buy when price touches lower band and RSI < 30
+
+Sell when price touches upper band and RSI > 70
+
+Strategy 7 — Option Chain Open Interest Strategy
+
+Analyze option chain.
+
+Rules:
+
+Highest call OI = resistance
+
+Highest put OI = support
+
+Trade breakouts around these levels.
+
+Strategy 8 — Options Scalping
+
+Trade ATM options.
+
+Entry conditions:
+
+Momentum spike
+
+Volume spike
+
+RSI confirmation
+
+Target: 30 points
+
+Stop loss: 15 points
+
+Strategy 9 — Gamma Scalping
+
+Buy ATM call and put simultaneously.
+
+When price moves strongly in one direction:
+
+Sell profitable leg and rebalance.
+
+Strategy 10 — AI Prediction Strategy
+
+Train a machine learning model using historical market data.
+
+Inputs:
+
+Price
+
+Volume
+
+Volatility
+
+Open interest
+
+Option chain
+
+Models:
+
+LSTM
+
+Random Forest
+
+XGBoost
+
+Model should output probability of market direction.
+
+If probability > 65% generate trade signal.
+
+6. RISK MANAGEMENT ENGINE
+
+Implement automated risk control.
+
+User configurable settings:
+
+Max daily loss
+
+Max trades per day
+
+Capital allocation per trade
+
+Max open positions
+
+Rules:
+
+If daily loss limit reached:
+
+Stop all strategies
+
+Close open positions
+
+7. ORDER EXECUTION ENGINE
+
+This module places trades automatically.
+
+Pipeline:
+
+Strategy signal
+
+→ risk validation
+
+→ broker API order
+
+→ order confirmation
+
+→ database logging
+
+8. POSITION MANAGER
+
+Automatically manage open positions.
+
+Monitor:
+
+Stop loss
+
+Trailing stop
+
+Target levels
+
+Automatically exit positions when rules trigger.
+
+9. AUTO MARKET SCHEDULER
+
+Trading automation schedule:
+
+09:15 → start strategies
+
+15:20 → close all open positions
+
+15:30 → stop strategies
+
+Restart strategies automatically next trading day.
+
+10. BACKTESTING ENGINE
+
+Allow strategies to be tested on historical data.
+
+Metrics to display:
+
+Win rate
+
+Profit factor
+
+Drawdown
+
+Equity curve
+
+11. TRADING DASHBOARD
+
+Build a modern dashboard displaying:
+
+Live PnL
+
+Active strategies
+
+Running trades
+
+Trade history
+
+Strategy performance
+
+Equity curve charts
+
+12. ALERT SYSTEM
+
+Send notifications via:
+
+Telegram
+
+Email
+
+Push notifications
+
+Notify when:
+
+Trade executed
+
+Stop loss hit
+
+Target achieved
+
+Daily loss limit triggered
+
+13. ADMIN PANEL
+
+Admin features:
+
+User management
+
+Strategy analytics
+
+Revenue dashboard
+
+Bot activity monitoring
+
+14. SUBSCRIPTION SYSTEM
+
+Implement SaaS subscription plans.
+
+Free plan:
+
+1 active strategy
+
+Pro plan:
+
+₹1999/month
+
+Enterprise plan:
+
+₹4999/month
+
+Integrate Razorpay for payments.
+
+15. FOLDER STRUCTURE
+
+/frontend
+
+/backend
+
+/strategies
+
+/ai_models
+
+/broker_connectors
+
+/order_execution
+
+/risk_management
+
+/backtesting
+
+/database_models
+
+16. DEPLOYMENT
+
+Generate Docker setup.
+
+Include environment configuration.
+
+Allow deployment on cloud servers.
+
+17. DOCUMENTATION
+
+Generate:
+
+Setup instructions
+
+API documentation
+
+Strategy documentation
+
+Example configuration files
