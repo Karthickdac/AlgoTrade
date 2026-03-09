@@ -8,7 +8,7 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import {
-  Play, Trash2, AlertTriangle, ChevronDown, ChevronUp, FlaskConical,
+  Play, Trash2, ChevronDown, ChevronUp, FlaskConical, TrendingUp, Layers,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -146,11 +146,14 @@ function BacktestResultPanel({ bt }: { bt: Backtest }) {
                     <tr className="border-b border-border text-muted-foreground">
                       <th className="text-left py-1.5 pr-3">#</th>
                       <th className="text-left py-1.5 pr-3">Side</th>
+                      {trades[0]?.contractName && <th className="text-left py-1.5 px-3">Contract</th>}
                       <th className="text-right py-1.5 px-3">Entry</th>
+                      {trades[0]?.entryPremium != null && <th className="text-right py-1.5 px-3">Prem In</th>}
                       <th className="text-right py-1.5 px-3">Exit</th>
+                      {trades[0]?.exitPremium != null && <th className="text-right py-1.5 px-3">Prem Out</th>}
                       <th className="text-right py-1.5 px-3">P&L</th>
                       <th className="text-right py-1.5 px-3">Return</th>
-                      <th className="text-left py-1.5 pl-3">Exit Reason</th>
+                      <th className="text-left py-1.5 pl-3">Exit</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -162,8 +165,17 @@ function BacktestResultPanel({ bt }: { bt: Backtest }) {
                             {t.side}
                           </Badge>
                         </td>
+                        {t.contractName && (
+                          <td className="py-1 px-3 text-left font-mono text-[10px] text-amber-400">{t.contractName}</td>
+                        )}
                         <td className="py-1 px-3 text-right tabular-nums">{t.entryPrice?.toLocaleString("en-IN")}</td>
+                        {t.entryPremium != null && (
+                          <td className="py-1 px-3 text-right tabular-nums text-blue-400">₹{t.entryPremium?.toFixed(1)}</td>
+                        )}
                         <td className="py-1 px-3 text-right tabular-nums">{t.exitPrice?.toLocaleString("en-IN")}</td>
+                        {t.exitPremium != null && (
+                          <td className="py-1 px-3 text-right tabular-nums text-violet-400">₹{t.exitPremium?.toFixed(1)}</td>
+                        )}
                         <td className={`py-1 px-3 text-right tabular-nums font-medium ${t.pnl >= 0 ? "text-emerald-500" : "text-red-500"}`}>
                           {formatCurrency(t.pnl)}
                         </td>
@@ -199,6 +211,9 @@ export default function BacktestPage() {
   });
   const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedBt, setSelectedBt] = useState<string | null>(null);
+  const [instrumentType, setInstrumentType] = useState("futures");
+  const [strikeOffset, setStrikeOffset] = useState("0");
+  const [expiryDays, setExpiryDays] = useState("7");
 
   const { data: strategies = [] } = useQuery<Strategy[]>({
     queryKey: ["/api/strategies"],
@@ -220,10 +235,16 @@ export default function BacktestPage() {
 
   const runMutation = useMutation({
     mutationFn: async () => {
+      const extraParams: Record<string, any> = { instrumentType };
+      if (instrumentType !== "futures") {
+        extraParams.strikeOffset = parseInt(strikeOffset);
+        extraParams.expiryDays = parseInt(expiryDays);
+      }
       const res = await apiRequest("POST", "/api/backtests", {
         strategyId, symbol, interval,
         fromDate: new Date(fromDate).toISOString(),
         toDate: new Date(toDate).toISOString(),
+        parameters: extraParams,
       });
       return res.json();
     },
@@ -333,6 +354,51 @@ export default function BacktestPage() {
                 />
               </div>
 
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                  <Layers className="w-3 h-3" /> Instrument
+                </label>
+                <Select value={instrumentType} onValueChange={setInstrumentType} data-testid="select-instrument-type">
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="futures">
+                      <span className="flex items-center gap-1.5"><TrendingUp className="w-3 h-3" /> Futures (F&amp;O)</span>
+                    </SelectItem>
+                    <SelectItem value="buy_options">Options — Buy (CE/PE)</SelectItem>
+                    <SelectItem value="sell_options">Options — Sell (Short Premium)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {instrumentType !== "futures" && (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">Strike</label>
+                    <Select value={strikeOffset} onValueChange={setStrikeOffset} data-testid="select-strike-offset">
+                      <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="0">ATM (At the Money)</SelectItem>
+                        <SelectItem value="1">1 OTM</SelectItem>
+                        <SelectItem value="2">2 OTM</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">Expiry</label>
+                    <Select value={expiryDays} onValueChange={setExpiryDays} data-testid="select-expiry">
+                      <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="7">Weekly (7 days)</SelectItem>
+                        <SelectItem value="30">Monthly (30 days)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              )}
+
               <Button
                 className="w-full"
                 onClick={() => runMutation.mutate()}
@@ -344,7 +410,8 @@ export default function BacktestPage() {
               </Button>
 
               <p className="text-[11px] text-muted-foreground text-center leading-relaxed">
-                Starting capital ₹5,00,000 · 1.5% risk/trade · ATR stop loss
+                Capital ₹5,00,000 · 1.5% risk/trade · ATR stop
+                {instrumentType !== "futures" ? " · Black-Scholes pricing" : ""}
               </p>
             </CardContent>
           </Card>
@@ -420,6 +487,9 @@ export default function BacktestPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {activeBt.symbol} · {activeBt.interval} ·{" "}
+                    {(activeBt.parameters as any)?.instrumentType === "buy_options" ? "Options Buy · " :
+                     (activeBt.parameters as any)?.instrumentType === "sell_options" ? "Options Sell · " :
+                     "Futures · "}
                     {new Date(activeBt.fromDate).toLocaleDateString("en-IN")} → {new Date(activeBt.toDate).toLocaleDateString("en-IN")}
                   </p>
                 </div>

@@ -16,6 +16,51 @@ export interface BacktestTrade {
   pnl: number;
   pnlPct: number;
   exitReason: "TP" | "SL" | "EOD" | "END";
+  contractName?: string;
+  entryPremium?: number;
+  exitPremium?: number;
+  instrumentType?: string;
+}
+
+function normCDF(x: number): number {
+  const sign = x < 0 ? -1 : 1;
+  const z = Math.abs(x) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * z);
+  const y = 1 - ((((( 1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) * Math.exp(-z * z);
+  return 0.5 * (1 + sign * y);
+}
+
+function blackScholes(S: number, K: number, T: number, r: number, sigma: number, type: "call" | "put"): number {
+  if (T <= 0) return Math.max(0, type === "call" ? S - K : K - S);
+  const sqrtT = Math.sqrt(T);
+  const d1 = (Math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * sqrtT);
+  const d2 = d1 - sigma * sqrtT;
+  if (type === "call") return S * normCDF(d1) - K * Math.exp(-r * T) * normCDF(d2);
+  return K * Math.exp(-r * T) * normCDF(-d2) - S * normCDF(-d1);
+}
+
+function atmStrike(price: number, symbol: string): number {
+  const step = symbol.includes("BANK") ? 100 : 50;
+  return Math.round(price / step) * step;
+}
+
+function optionPremium(S: number, strike: number, daysRemaining: number, symbol: string, type: "call" | "put"): number {
+  const sigma = symbol.includes("BANK") ? 0.22 : 0.16;
+  const r = 0.065;
+  const T = Math.max(0, daysRemaining) / 365;
+  return Math.max(0, blackScholes(S, strike, T, r, sigma, type));
+}
+
+function strikeForOffset(atm: number, symbol: string, offset: number, direction: "call" | "put"): number {
+  const step = symbol.includes("BANK") ? 100 : 50;
+  if (direction === "call") return atm + offset * step;
+  return atm - offset * step;
+}
+
+function contractName(symbol: string, strike: number, type: "call" | "put", expiry: "weekly" | "monthly"): string {
+  const base = symbol.includes("BANK") ? "BANKNIFTY" : "NIFTY";
+  const suffix = type === "call" ? "CE" : "PE";
+  return `${base} ${strike} ${suffix} (${expiry === "weekly" ? "Wkly" : "Mthly"})`;
 }
 
 export interface BacktestResult {
@@ -415,12 +460,20 @@ export function runBacktest(
   let maxDrawdown = 0;
   const equityCurve: { time: string; equity: number; drawdown: number }[] = [];
 
+  const instrType: string = params.instrumentType ?? "futures";
+  const strikeOffsetN: number = params.strikeOffset ?? 0;
+  const expiryDays: number = params.expiryDays ?? 7;
+
   let inTrade = false;
   let side: "BUY" | "SELL" = "BUY";
   let entryPrice = 0;
   let entryTime = new Date();
   let stopLoss = 0;
   let takeProfit = 0;
+  let entryStrike = 0;
+  let entryOptType: "call" | "put" = "call";
+  let entryPremium = 0;
+  let tradeContractName = "";
 
   for (let i = 1; i < candles.length; i++) {
     const c = candles[i];
@@ -435,8 +488,28 @@ export function runBacktest(
       if (isTP || isSL || isEnd) {
         const exitPrice = isTP ? takeProfit : isSL ? stopLoss : c.close;
         const exitReason: BacktestTrade["exitReason"] = isTP ? "TP" : isSL ? "SL" : "END";
-        const priceDiff = side === "BUY" ? exitPrice - entryPrice : entryPrice - exitPrice;
-        const pnl = priceDiff * lot;
+
+        let pnl: number;
+        let exitPremiumVal: number | undefined;
+        let pnlPct: number;
+
+        if (instrType === "futures") {
+          const priceDiff = side === "BUY" ? exitPrice - entryPrice : entryPrice - exitPrice;
+          pnl = priceDiff * lot;
+          pnlPct = (priceDiff / entryPrice) * 100;
+        } else {
+          const daysElapsed = (c.timestamp.getTime() - entryTime.getTime()) / (1000 * 60 * 60 * 24);
+          const daysLeft = Math.max(0, expiryDays - daysElapsed);
+          const exitPrem = optionPremium(exitPrice, entryStrike, daysLeft, symbol, entryOptType);
+          exitPremiumVal = parseFloat(exitPrem.toFixed(2));
+          if (instrType === "sell_options") {
+            pnl = (entryPremium - exitPrem) * lot;
+          } else {
+            pnl = (exitPrem - entryPremium) * lot;
+          }
+          pnlPct = ((pnl) / (entryPremium * lot)) * 100;
+        }
+
         equity += pnl;
         peakEquity = Math.max(peakEquity, equity);
         const dd = ((peakEquity - equity) / peakEquity) * 100;
@@ -448,8 +521,14 @@ export function runBacktest(
           entryPrice,
           exitPrice,
           pnl,
-          pnlPct: (priceDiff / entryPrice) * 100,
+          pnlPct,
           exitReason,
+          ...(instrType !== "futures" ? {
+            contractName: tradeContractName,
+            entryPremium,
+            exitPremium: exitPremiumVal,
+            instrumentType: instrType,
+          } : { instrumentType: "futures" }),
         });
         inTrade = false;
       }
@@ -464,6 +543,16 @@ export function runBacktest(
       entryTime = c.timestamp;
       stopLoss = side === "BUY" ? entryPrice - slPoints : entryPrice + slPoints;
       takeProfit = side === "BUY" ? entryPrice + tpPoints : entryPrice - tpPoints;
+
+      if (instrType !== "futures") {
+        const expType: "weekly" | "monthly" = expiryDays <= 8 ? "weekly" : "monthly";
+        entryOptType = side === "BUY" ? "call" : "put";
+        const atm = atmStrike(entryPrice, symbol);
+        entryStrike = strikeForOffset(atm, symbol, strikeOffsetN, entryOptType);
+        entryPremium = optionPremium(entryPrice, entryStrike, expiryDays, symbol, entryOptType);
+        tradeContractName = contractName(symbol, entryStrike, entryOptType, expType);
+      }
+
       inTrade = true;
     }
 
