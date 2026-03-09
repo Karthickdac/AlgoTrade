@@ -7,12 +7,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
-import {
-  TrendingUp, TrendingDown, RefreshCw, Database, Activity, Plug,
-} from "lucide-react";
+import { TrendingUp, TrendingDown, RefreshCw, Database, Activity, Plug, Wifi, WifiOff } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "wouter";
 import type { MarketData } from "@shared/schema";
 
@@ -26,40 +24,95 @@ const INTERVALS = [
 
 const SYMBOLS = ["NIFTY 50", "NIFTY BANK"];
 
-function QuoteCard({ quote }: { quote: MarketData }) {
-  const change = quote.close - quote.open;
-  const changePct = (change / quote.open) * 100;
-  const isUp = change >= 0;
+interface LiveTick {
+  symbol: string;
+  exchange: string;
+  ltp: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  change: number;
+  changePct: number;
+  volume: number;
+  oi: number;
+  timestamp: string;
+}
+
+function LiveBadge({ connected }: { connected: boolean }) {
   return (
-    <Card className="hover-elevate">
+    <Badge
+      variant={connected ? "default" : "secondary"}
+      className={`flex items-center gap-1.5 text-xs ${connected ? "bg-emerald-600 hover:bg-emerald-600" : ""}`}
+      data-testid="badge-live-status"
+    >
+      {connected ? (
+        <>
+          <span className="relative flex h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+          </span>
+          LIVE
+        </>
+      ) : (
+        <>
+          <WifiOff className="w-3 h-3" />
+          Offline
+        </>
+      )}
+    </Badge>
+  );
+}
+
+function QuoteCard({ tick, isLive }: { tick: LiveTick; isLive: boolean }) {
+  const isUp = tick.changePct >= 0;
+  return (
+    <Card className={`hover-elevate transition-all duration-300 ${isLive ? "ring-1 ring-emerald-500/30" : ""}`}>
       <CardContent className="p-5">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{quote.symbol}</p>
-            <p className="text-3xl font-bold tabular-nums mt-1" data-testid={`text-ltp-${quote.symbol.replace(" ", "-")}`}>
-              {quote.close.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{tick.symbol}</p>
+            <p
+              className={`text-3xl font-bold tabular-nums mt-1 transition-colors duration-500`}
+              data-testid={`text-ltp-${tick.symbol.replace(" ", "-")}`}
+            >
+              {tick.ltp.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
             </p>
             <div className="flex items-center gap-1 mt-1">
               {isUp
                 ? <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
                 : <TrendingDown className="w-3.5 h-3.5 text-red-500" />}
               <span className={`text-sm font-semibold ${isUp ? "text-emerald-500" : "text-red-500"}`}>
-                {isUp ? "+" : ""}{change.toFixed(2)} ({isUp ? "+" : ""}{changePct.toFixed(2)}%)
+                {isUp ? "+" : ""}{tick.change.toFixed(2)} ({isUp ? "+" : ""}{tick.changePct.toFixed(2)}%)
               </span>
             </div>
           </div>
           <div className="text-right space-y-1">
-            <Badge variant={isUp ? "default" : "destructive"} className="text-xs">{quote.exchange}</Badge>
-            <div className="text-xs text-muted-foreground space-y-0.5">
-              <p>H: {quote.high.toLocaleString("en-IN")}</p>
-              <p>L: {quote.low.toLocaleString("en-IN")}</p>
-              <p>O: {quote.open.toLocaleString("en-IN")}</p>
+            <Badge variant="outline" className="text-xs">{tick.exchange}</Badge>
+            <div className="text-xs text-muted-foreground space-y-0.5 mt-1">
+              <p>H: <span className="text-emerald-500 font-medium">{tick.high.toLocaleString("en-IN")}</span></p>
+              <p>L: <span className="text-red-500 font-medium">{tick.low.toLocaleString("en-IN")}</span></p>
+              <p>O: {tick.open.toLocaleString("en-IN")}</p>
             </div>
           </div>
         </div>
-        <p className="text-xs text-muted-foreground mt-2">
-          {new Date(quote.timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-        </p>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <div className="text-xs text-muted-foreground">
+            Vol: {tick.volume.toLocaleString("en-IN")}
+            {tick.oi > 0 && <> · OI: {tick.oi.toLocaleString("en-IN")}</>}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {new Date(tick.timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+          </p>
+        </div>
+        <div className="mt-2 h-1 rounded-full bg-muted overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-all duration-1000 ${isUp ? "bg-emerald-500" : "bg-red-500"}`}
+            style={{
+              width: `${Math.min(100, Math.abs(tick.changePct) * 10)}%`,
+            }}
+          />
+        </div>
       </CardContent>
     </Card>
   );
@@ -69,15 +122,13 @@ export default function MarketPage() {
   const { toast } = useToast();
   const [symbol, setSymbol] = useState("NIFTY 50");
   const [interval, setInterval] = useState("5minute");
+  const [liveTicks, setLiveTicks] = useState<Record<string, LiveTick>>({});
+  const [streamConnected, setStreamConnected] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const esRef = useRef<EventSource | null>(null);
 
   const { data: stats } = useQuery<any>({ queryKey: ["/api/dashboard/stats"] });
   const brokerConnected = stats?.brokerConnected;
-
-  const { data: quotes = [], isLoading: quotesLoading } = useQuery<MarketData[]>({
-    queryKey: ["/api/market-data/quotes"],
-    enabled: brokerConnected,
-    refetchInterval: 60000,
-  });
 
   const { data: candles = [], isLoading: candlesLoading } = useQuery<MarketData[]>({
     queryKey: ["/api/market-data/candles", symbol, interval],
@@ -93,14 +144,60 @@ export default function MarketPage() {
     },
   });
 
+  const connectStream = useCallback(() => {
+    if (esRef.current) {
+      esRef.current.close();
+      esRef.current = null;
+    }
+
+    const es = new EventSource("/api/market-data/stream", { withCredentials: true });
+    esRef.current = es;
+
+    es.onopen = () => {
+      setStreamConnected(true);
+      setStreamError(null);
+    };
+
+    es.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "tick" && msg.data) {
+          setLiveTicks(prev => ({ ...prev, ...msg.data }));
+          setStreamConnected(true);
+          setStreamError(null);
+        } else if (msg.type === "error") {
+          setStreamError(msg.message);
+          setStreamConnected(false);
+        }
+      } catch {}
+    };
+
+    es.onerror = () => {
+      setStreamConnected(false);
+      es.close();
+      esRef.current = null;
+      setTimeout(() => {
+        if (brokerConnected) connectStream();
+      }, 5000);
+    };
+  }, [brokerConnected]);
+
+  useEffect(() => {
+    if (!brokerConnected) return;
+    connectStream();
+    return () => {
+      esRef.current?.close();
+      esRef.current = null;
+    };
+  }, [brokerConnected, connectStream]);
+
   const fetchMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/market-data/fetch");
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Market data fetched", description: `Saved ${data.saved} candles for ${data.symbols?.join(", ")}` });
-      queryClient.invalidateQueries({ queryKey: ["/api/market-data/quotes"] });
+      toast({ title: "Market data stored", description: `Saved ${data.candles} candles and ${data.quotes} quotes` });
       queryClient.invalidateQueries({ queryKey: ["/api/market-data/candles"] });
     },
     onError: (err: any) => {
@@ -109,7 +206,10 @@ export default function MarketPage() {
   });
 
   const chartData = candles.map(c => ({
-    time: new Date(c.timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
+    time: new Date(c.timestamp).toLocaleString("en-IN", {
+      month: "short", day: "numeric",
+      ...(interval !== "day" ? { hour: "2-digit", minute: "2-digit" } : {}),
+    }),
     close: c.close,
     open: c.open,
     high: c.high,
@@ -117,11 +217,14 @@ export default function MarketPage() {
     volume: c.volume || 0,
   }));
 
-  const latestCandle = candles[candles.length - 1];
+  const activeTicks = Object.values(liveTicks);
+  const hasLive = activeTicks.length > 0;
+
+  const selectedTick = liveTicks[symbol];
+  const dayHigh = selectedTick ? selectedTick.high : (candles.length > 0 ? Math.max(...candles.map(c => c.high)) : 0);
+  const dayLow = selectedTick ? selectedTick.low : (candles.length > 0 ? Math.min(...candles.map(c => c.low)) : 0);
   const firstCandle = candles[0];
-  const dayChange = latestCandle && firstCandle ? latestCandle.close - firstCandle.open : 0;
-  const dayHigh = candles.length > 0 ? Math.max(...candles.map(c => c.high)) : 0;
-  const dayLow = candles.length > 0 ? Math.min(...candles.map(c => c.low)) : 0;
+  const latestCandle = candles[candles.length - 1];
 
   if (!brokerConnected) {
     return (
@@ -149,40 +252,51 @@ export default function MarketPage() {
   return (
     <div className="p-6 space-y-6 overflow-auto h-full">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-market-title">Market Data</h1>
-          <p className="text-sm text-muted-foreground">Live Nifty and BankNifty — stored in database every minute</p>
+        <div className="flex items-center gap-3">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight" data-testid="text-market-title">Market Data</h1>
+            <p className="text-sm text-muted-foreground">NIFTY 50 &amp; NIFTY BANK — updating every 2 seconds</p>
+          </div>
+          <LiveBadge connected={streamConnected} />
         </div>
         <Button
           onClick={() => fetchMutation.mutate()}
           disabled={fetchMutation.isPending}
+          variant="secondary"
           data-testid="button-fetch-market"
         >
           <RefreshCw className={`w-4 h-4 mr-2 ${fetchMutation.isPending ? "animate-spin" : ""}`} />
-          {fetchMutation.isPending ? "Fetching..." : "Fetch Now"}
+          {fetchMutation.isPending ? "Storing..." : "Store to DB"}
         </Button>
       </div>
 
-      {quotesLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[0, 1].map(i => <Card key={i}><CardContent className="p-5"><Skeleton className="h-28 w-full" /></CardContent></Card>)}
-        </div>
-      ) : quotes.length === 0 ? (
-        <Card>
-          <CardContent className="p-8 text-center">
-            <Database className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
-            <h3 className="text-base font-semibold mb-1">No quotes stored yet</h3>
-            <p className="text-sm text-muted-foreground mb-3">
-              Click "Fetch Now" to pull the latest quotes from Zerodha and store them
-            </p>
-            <Button size="sm" onClick={() => fetchMutation.mutate()} disabled={fetchMutation.isPending}>
-              <RefreshCw className="w-3.5 h-3.5 mr-2" />Fetch Market Data
-            </Button>
+      {streamError && (
+        <Card className="border-destructive/40">
+          <CardContent className="p-3 flex items-center gap-2">
+            <WifiOff className="w-4 h-4 text-destructive shrink-0" />
+            <p className="text-sm text-destructive">{streamError} — reconnecting...</p>
           </CardContent>
         </Card>
+      )}
+
+      {!hasLive ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {SYMBOLS.map(s => (
+            <Card key={s}>
+              <CardContent className="p-5">
+                <Skeleton className="h-28 w-full" />
+                <p className="text-xs text-center text-muted-foreground mt-2">Waiting for live data...</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {quotes.map(q => <QuoteCard key={q.id} quote={q} />)}
+          {SYMBOLS.map(s => {
+            const tick = liveTicks[s];
+            if (!tick) return null;
+            return <QuoteCard key={s} tick={tick} isLive={streamConnected} />;
+          })}
         </div>
       )}
 
@@ -212,15 +326,19 @@ export default function MarketPage() {
               </Select>
             </div>
           </div>
-          {candles.length > 0 && (
+          {(candles.length > 0 || selectedTick) && (
             <div className="flex flex-wrap gap-4 text-xs text-muted-foreground mt-1">
-              <span>Open: <strong>{firstCandle?.open.toLocaleString("en-IN")}</strong></span>
+              <span>Open: <strong>{(selectedTick?.open || firstCandle?.open || 0).toLocaleString("en-IN")}</strong></span>
               <span>High: <strong className="text-emerald-500">{dayHigh.toLocaleString("en-IN")}</strong></span>
               <span>Low: <strong className="text-red-500">{dayLow.toLocaleString("en-IN")}</strong></span>
-              <span>Close: <strong>{latestCandle?.close.toLocaleString("en-IN")}</strong></span>
-              <span className={dayChange >= 0 ? "text-emerald-500" : "text-red-500"}>
-                Change: <strong>{dayChange >= 0 ? "+" : ""}{dayChange.toFixed(2)}</strong>
-              </span>
+              <span>LTP: <strong className={selectedTick?.changePct >= 0 ? "text-emerald-500" : "text-red-500"}>
+                {(selectedTick?.ltp || latestCandle?.close || 0).toLocaleString("en-IN")}
+              </strong></span>
+              {selectedTick && (
+                <span className={selectedTick.changePct >= 0 ? "text-emerald-500" : "text-red-500"}>
+                  {selectedTick.changePct >= 0 ? "+" : ""}{selectedTick.change.toFixed(2)} ({selectedTick.changePct >= 0 ? "+" : ""}{selectedTick.changePct.toFixed(2)}%)
+                </span>
+              )}
             </div>
           )}
         </CardHeader>
@@ -230,7 +348,10 @@ export default function MarketPage() {
           ) : chartData.length === 0 ? (
             <div className="h-72 flex flex-col items-center justify-center gap-3">
               <Database className="w-8 h-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">No candle data for {symbol} ({interval}). Click Fetch Now.</p>
+              <p className="text-sm text-muted-foreground">No candle data for {symbol} ({interval}).</p>
+              <Button size="sm" onClick={() => fetchMutation.mutate()} disabled={fetchMutation.isPending}>
+                <RefreshCw className="w-3.5 h-3.5 mr-2" />Store Data
+              </Button>
             </div>
           ) : (
             <div className="h-72">
@@ -254,7 +375,7 @@ export default function MarketPage() {
                     className="fill-muted-foreground"
                     domain={["auto", "auto"]}
                     tickFormatter={v => v.toLocaleString("en-IN")}
-                    width={72}
+                    width={75}
                   />
                   <Tooltip
                     contentStyle={{
@@ -273,6 +394,7 @@ export default function MarketPage() {
                     fill="url(#priceGradient)"
                     dot={false}
                     activeDot={{ r: 4 }}
+                    isAnimationActive={false}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -305,7 +427,10 @@ export default function MarketPage() {
                     return (
                       <tr key={c.id} className="border-b border-border/50 last:border-0" data-testid={`row-candle-${i}`}>
                         <td className="py-1.5 pr-4 text-muted-foreground">
-                          {new Date(c.timestamp).toLocaleString("en-IN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                          {new Date(c.timestamp).toLocaleString("en-IN", {
+                            month: "short", day: "numeric",
+                            ...(interval !== "day" ? { hour: "2-digit", minute: "2-digit" } : {}),
+                          })}
                         </td>
                         <td className="py-1.5 px-4 text-right tabular-nums">{c.open.toLocaleString("en-IN")}</td>
                         <td className="py-1.5 px-4 text-right tabular-nums text-emerald-500">{c.high.toLocaleString("en-IN")}</td>

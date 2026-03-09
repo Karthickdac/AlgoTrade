@@ -380,6 +380,68 @@ export async function registerRoutes(
     res.json(quotes);
   });
 
+  app.get("/api/market-data/stream", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) {
+      res.status(400).json({ message: "No active Zerodha connection" });
+      return;
+    }
+
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      "Connection": "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders();
+
+    const sendEvent = (data: any) => {
+      res.write(`data: ${JSON.stringify(data)}\n\n`);
+    };
+
+    const poll = async () => {
+      try {
+        const quoteKeys = TRACKED_INSTRUMENTS.map(i => i.quoteKey);
+        const quotes = await zerodha.getQuotes(conn.apiKey, conn.accessToken!, quoteKeys);
+        const ticks: Record<string, any> = {};
+        for (const instr of TRACKED_INSTRUMENTS) {
+          const q = quotes[instr.quoteKey];
+          if (!q) continue;
+          ticks[instr.symbol] = {
+            symbol: instr.symbol,
+            exchange: instr.exchange,
+            ltp: q.last_price,
+            open: q.ohlc.open,
+            high: q.ohlc.high,
+            low: q.ohlc.low,
+            close: q.ohlc.close,
+            change: q.last_price - q.ohlc.close,
+            changePct: ((q.last_price - q.ohlc.close) / q.ohlc.close) * 100,
+            volume: q.volume || 0,
+            oi: q.oi || 0,
+            timestamp: q.timestamp || new Date().toISOString(),
+          };
+        }
+        sendEvent({ type: "tick", data: ticks });
+      } catch (err: any) {
+        sendEvent({ type: "error", message: err.message });
+      }
+    };
+
+    await poll();
+    const timer = setInterval(poll, 2000);
+
+    const cleanup = () => {
+      clearInterval(timer);
+      res.end();
+    };
+
+    req.on("close", cleanup);
+    req.on("end", cleanup);
+    req.socket.on("close", cleanup);
+  });
+
   app.get("/api/market-data/candles", requireAuth, async (req, res) => {
     const user = req.user as any;
     const { symbol = "NIFTY 50", interval = "5minute", from, to } = req.query;
