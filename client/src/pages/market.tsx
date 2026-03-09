@@ -481,6 +481,7 @@ export default function MarketPage() {
             </div>
           ) : (
             <TradingChart
+              key={`${symbol}-${interval}`}
               candles={candles}
               liveTick={selectedTick}
               isLoading={candlesLoading}
