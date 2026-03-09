@@ -66,6 +66,16 @@ export default function StrategiesPage() {
         </p>
       </div>
 
+      {strategies.length === 0 && (
+        <Card>
+          <CardContent className="p-12 text-center">
+            <TrendingUp className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+            <h3 className="text-lg font-semibold mb-1">Loading strategies...</h3>
+            <p className="text-sm text-muted-foreground">Your 10 built-in strategies are being initialised</p>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {strategies.map((strategy) => {
           const Icon = strategyIcons[strategy.type] || TrendingUp;
