@@ -130,6 +130,7 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
     const colors = getChartColors(theme);
 
     const chart = createChart(containerRef.current, {
+      autoSize: true,
       layout: {
         background: { type: ColorType.Solid, color: colors.background },
         textColor: colors.text,
@@ -201,16 +202,7 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
     ema9Ref.current = ema9Series;
     ema21Ref.current = ema21Series;
 
-    const handleResize = () => {
-      if (containerRef.current) {
-        chart.applyOptions({ width: containerRef.current.clientWidth });
-      }
-    };
-    const ro = new ResizeObserver(handleResize);
-    ro.observe(containerRef.current);
-
     return () => {
-      ro.disconnect();
       chart.remove();
       chartRef.current = null;
       candleSeriesRef.current = null;
@@ -252,12 +244,12 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
     });
   }, [liveTick, theme]);
 
-  if (isLoading) return <Skeleton className="h-[480px] w-full rounded-none" />;
+  if (isLoading) return <Skeleton className="flex-1 w-full rounded-none" />;
 
   return (
     <div
       ref={containerRef}
-      className="w-full h-[480px]"
+      className="w-full h-full"
       data-testid="chart-tradingview"
     />
   );
@@ -471,7 +463,7 @@ export default function MarketPage() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="p-0 flex-1 overflow-hidden">
+        <CardContent className="p-0 flex-1 overflow-hidden flex flex-col">
           {candles.length === 0 && !candlesLoading ? (
             <div className="h-full flex flex-col items-center justify-center gap-4">
               <Database className="w-10 h-10 text-muted-foreground/50" />
