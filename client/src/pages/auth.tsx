@@ -77,7 +77,7 @@ export default function AuthPage() {
                     {isLoading ? "Signing in..." : "Sign In"}
                   </Button>
                   <p className="text-xs text-center text-muted-foreground">
-                    Demo: username <span className="font-mono">demo</span> / password <span className="font-mono">demo123</span>
+                    New here? Switch to the <strong>Register</strong> tab to create an account.
                   </p>
                 </form>
               </TabsContent>
