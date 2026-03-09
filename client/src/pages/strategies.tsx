@@ -53,7 +53,9 @@ export default function StrategiesPage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
 
-  const strategies = allStrategies.filter(s => CANONICAL_TYPES.has(s.type));
+  const strategies = allStrategies
+    .filter(s => CANONICAL_TYPES.has(s.type))
+    .sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0));
 
   const toggleMutation = useMutation({
     mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
