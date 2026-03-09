@@ -247,14 +247,22 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
     });
   }, [liveTick, theme]);
 
-  if (isLoading) return <Skeleton className="flex-1 w-full rounded-none" />;
-
   return (
-    <div
-      ref={containerRef}
-      className="w-full h-full"
-      data-testid="chart-tradingview"
-    />
+    <div className="relative w-full h-full">
+      {isLoading && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-2">
+            <RefreshCw className="w-5 h-5 animate-spin text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">Loading chart data…</p>
+          </div>
+        </div>
+      )}
+      <div
+        ref={containerRef}
+        className="w-full h-full"
+        data-testid="chart-tradingview"
+      />
+    </div>
   );
 }
 
