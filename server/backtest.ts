@@ -272,37 +272,47 @@ function generateSignals(type: string, candles: Candle[], params: Record<string,
     }
 
     case "multi_trend": {
-      const e9  = ema(closes, params.ema1 ?? 9);
-      const e21 = ema(closes, params.ema2 ?? 21);
-      const e50 = ema(closes, params.ema3 ?? 50);
+      const e9   = ema(closes, params.ema1 ?? 9);
+      const e21  = ema(closes, params.ema2 ?? 21);
+      const e50  = ema(closes, params.ema3 ?? 50);
       const rsiArr = rsi(closes, params.rsiPeriod ?? 14);
-      const zonePct = params.zonePct ?? 0.8;
+      const atrArr = atr(candles, 14);
       let lastSignalBar = -10;
       return candles.map((c, i) => {
-        if (i < 55 || !e9[i] || !e21[i] || !e50[i]) return 0;
+        if (i < 55 || !e9[i] || !e21[i] || !e50[i] || !atrArr[i]) return 0;
+        if (i - lastSignalBar < 5) return 0;
         const tripleUp   = e9[i] > e21[i] && e21[i] > e50[i];
         const tripleDown = e9[i] < e21[i] && e21[i] < e50[i];
-        const rsiZone    = rsiArr[i];
-        const bullCandle = c.close > c.open;
-        const bearCandle = c.close < c.open;
-        if (i - lastSignalBar < 3) return 0;
-        if (tripleUp) {
-          const near21 = candles.slice(Math.max(0, i - 5), i + 1).some(
-            (b, j, arr) => j < arr.length - 1
-              ? b.low <= e21[i] * (1 + zonePct / 100)
-              : c.close > e21[i] && (c.low / e21[i] - 1) * 100 < zonePct * 2
-          );
-          if (near21 && bullCandle && rsiZone > 40 && rsiZone < 68) {
+        const prevBars = candles.slice(Math.max(0, i - 15), i);
+        const trendMaturity = prevBars.filter((_, j) => {
+          const pe9 = e9[i - prevBars.length + j];
+          const pe21 = e21[i - prevBars.length + j];
+          const pe50 = e50[i - prevBars.length + j];
+          return pe9 && pe21 && pe50 && pe9 > pe21 && pe21 > pe50;
+        }).length;
+        const trendMaturityDown = prevBars.filter((_, j) => {
+          const pe9 = e9[i - prevBars.length + j];
+          const pe21 = e21[i - prevBars.length + j];
+          const pe50 = e50[i - prevBars.length + j];
+          return pe9 && pe21 && pe50 && pe9 < pe21 && pe21 < pe50;
+        }).length;
+        const candleRange = c.high - c.low;
+        const bodyPct = candleRange > 0 ? (c.close - c.low) / candleRange : 0;
+        const bodyPctBear = candleRange > 0 ? (c.high - c.close) / candleRange : 0;
+        const avgRange = atrArr[i];
+        const e9Rising = e9[i] > e9[Math.max(0, i - 2)];
+        const e9Falling = e9[i] < e9[Math.max(0, i - 2)];
+        if (tripleUp && trendMaturity >= 8) {
+          const nearZone = c.low <= e21[i] * 1.008 && c.close > e21[i];
+          const strongBounce = c.close > c.open && bodyPct > 0.55 && candleRange >= avgRange * 0.7;
+          if (nearZone && strongBounce && rsiArr[i] > 42 && rsiArr[i] < 66 && e9Rising) {
             lastSignalBar = i; return 1;
           }
         }
-        if (tripleDown) {
-          const near21 = candles.slice(Math.max(0, i - 5), i + 1).some(
-            (b, j, arr) => j < arr.length - 1
-              ? b.high >= e21[i] * (1 - zonePct / 100)
-              : c.close < e21[i] && (1 - c.high / e21[i]) * 100 < zonePct * 2
-          );
-          if (near21 && bearCandle && rsiZone < 60 && rsiZone > 32) {
+        if (tripleDown && trendMaturityDown >= 8) {
+          const nearZone = c.high >= e21[i] * 0.992 && c.close < e21[i];
+          const strongRejection = c.close < c.open && bodyPctBear > 0.55 && candleRange >= avgRange * 0.7;
+          if (nearZone && strongRejection && rsiArr[i] < 58 && rsiArr[i] > 34 && e9Falling) {
             lastSignalBar = i; return -1;
           }
         }
@@ -315,31 +325,43 @@ function generateSignals(type: string, candles: Candle[], params: Record<string,
       const e50  = ema(closes, params.emaSlow ?? 50);
       const e100 = ema(closes, params.emaLong ?? 100);
       const rsiArr = rsi(closes, params.rsiPeriod ?? 14);
-      const lookback = params.pullbackBars ?? 5;
-      const zonePct  = params.zonePct ?? 1.2;
-      let lastSignalBar = -5;
+      const atrArr = atr(candles, 14);
+      const lookback = params.pullbackBars ?? 6;
+      let lastSignalBar = -8;
       return candles.map((c, i) => {
-        if (i < 105 || !e21[i] || !e50[i] || !e100[i]) return 0;
-        if (i - lastSignalBar < 4) return 0;
+        if (i < 105 || !e21[i] || !e50[i] || !e100[i] || !atrArr[i]) return 0;
+        if (i - lastSignalBar < 6) return 0;
         const trendUp   = e21[i] > e50[i] && e50[i] > e100[i];
         const trendDown = e21[i] < e50[i] && e50[i] < e100[i];
-        const bullCandle = c.close > c.open;
-        const bearCandle = c.close < c.open;
+        const pastBars = candles.slice(Math.max(0, i - lookback), i);
+        const candleRange = c.high - c.low;
+        const avgPbRange = pastBars.length > 0
+          ? pastBars.reduce((s, b) => s + (b.high - b.low), 0) / pastBars.length
+          : atrArr[i];
+        const bodyPct = candleRange > 0 ? (c.close - c.low) / candleRange : 0;
+        const bodyPctBear = candleRange > 0 ? (c.high - c.close) / candleRange : 0;
+        const rangeExpansion = candleRange >= avgPbRange * 1.1;
         if (trendUp) {
-          const recentLow = Math.min(...candles.slice(Math.max(0, i - lookback), i + 1).map(b => b.low));
-          const touchedZone = recentLow <= e21[i] * (1 + zonePct / 100);
-          const bouncing    = c.close > e21[i] && bullCandle;
-          const rsiOk       = rsiArr[i] > 38 && rsiArr[i] < 68;
-          if (touchedZone && bouncing && rsiOk) {
+          const recentLow    = Math.min(...pastBars.map(b => b.low).concat(c.low));
+          const touchedZone  = recentLow <= e21[i] * 1.010;
+          const closedAbove  = c.close > e21[i];
+          const bullStrength = c.close > c.open && bodyPct > 0.60 && rangeExpansion;
+          const rsiOk        = rsiArr[i] > 40 && rsiArr[i] < 65;
+          const high30       = Math.max(...candles.slice(Math.max(0, i - 30), i + 1).map(b => b.high));
+          const hadMomentum  = high30 > e50[i] * 1.02;
+          if (touchedZone && closedAbove && bullStrength && rsiOk && hadMomentum) {
             lastSignalBar = i; return 1;
           }
         }
         if (trendDown) {
-          const recentHigh = Math.max(...candles.slice(Math.max(0, i - lookback), i + 1).map(b => b.high));
-          const touchedZone = recentHigh >= e21[i] * (1 - zonePct / 100);
-          const rejecting   = c.close < e21[i] && bearCandle;
-          const rsiOk       = rsiArr[i] > 32 && rsiArr[i] < 62;
-          if (touchedZone && rejecting && rsiOk) {
+          const recentHigh   = Math.max(...pastBars.map(b => b.high).concat(c.high));
+          const touchedZone  = recentHigh >= e21[i] * 0.990;
+          const closedBelow  = c.close < e21[i];
+          const bearStrength = c.close < c.open && bodyPctBear > 0.60 && rangeExpansion;
+          const rsiOk        = rsiArr[i] > 35 && rsiArr[i] < 60;
+          const low30        = Math.min(...candles.slice(Math.max(0, i - 30), i + 1).map(b => b.low));
+          const hadMomentum  = low30 < e50[i] * 0.98;
+          if (touchedZone && closedBelow && bearStrength && rsiOk && hadMomentum) {
             lastSignalBar = i; return -1;
           }
         }
