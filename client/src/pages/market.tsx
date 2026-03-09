@@ -83,6 +83,14 @@ export default function MarketPage() {
     queryKey: ["/api/market-data/candles", symbol, interval],
     enabled: brokerConnected,
     refetchInterval: 60000,
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/market-data/candles?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`,
+        { credentials: "include" }
+      );
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
   });
 
   const fetchMutation = useMutation({

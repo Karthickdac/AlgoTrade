@@ -167,7 +167,7 @@ export class DatabaseStorage implements IStorage {
 
   async saveMarketCandles(userId: string, rows: Omit<MarketData, "id" | "userId" | "fetchedAt">[]): Promise<void> {
     if (rows.length === 0) return;
-    await db.insert(marketData).values(rows.map(r => ({ ...r, userId })));
+    await db.insert(marketData).values(rows.map(r => ({ ...r, userId }))).onConflictDoNothing();
   }
 
   async getMarketCandles(userId: string, symbol: string, interval: string, from?: Date, to?: Date): Promise<MarketData[]> {

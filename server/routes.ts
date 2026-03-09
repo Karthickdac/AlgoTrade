@@ -383,10 +383,22 @@ export async function registerRoutes(
   app.get("/api/market-data/candles", requireAuth, async (req, res) => {
     const user = req.user as any;
     const { symbol = "NIFTY 50", interval = "5minute", from, to } = req.query;
-    const fromDate = from ? new Date(from as string) : (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
-    const toDate = to ? new Date(to as string) : new Date();
+    const iv = interval as string;
+    const now = new Date();
+    let defaultFrom: Date;
+    if (iv === "day") {
+      defaultFrom = new Date(now); defaultFrom.setFullYear(defaultFrom.getFullYear() - 1);
+    } else if (iv === "60minute") {
+      defaultFrom = new Date(now); defaultFrom.setDate(defaultFrom.getDate() - 30);
+    } else if (iv === "15minute") {
+      defaultFrom = new Date(now); defaultFrom.setDate(defaultFrom.getDate() - 7);
+    } else {
+      defaultFrom = new Date(now); defaultFrom.setHours(0, 0, 0, 0);
+    }
+    const fromDate = from ? new Date(from as string) : defaultFrom;
+    const toDate = to ? new Date(to as string) : now;
     const candles = await storage.getMarketCandles(
-      user.id, symbol as string, interval as string, fromDate, toDate
+      user.id, symbol as string, iv, fromDate, toDate
     );
     res.json(candles);
   });
@@ -420,11 +432,10 @@ export async function registerRoutes(
   }
 
   async function fetchAndStoreMarketData(userId: string, apiKey: string, accessToken: string) {
-    const today = new Date();
-    const todayStart = new Date(today);
-    todayStart.setHours(9, 15, 0, 0);
-    const todayEnd = new Date(today);
-    todayEnd.setHours(15, 30, 0, 0);
+    const now = new Date();
+    const todayStart = new Date(now); todayStart.setHours(9, 15, 0, 0);
+    const todayEnd = new Date(now);   todayEnd.setHours(15, 30, 0, 0);
+    const yearAgo = new Date(now);    yearAgo.setFullYear(yearAgo.getFullYear() - 1);
 
     const quoteKeys = TRACKED_INSTRUMENTS.map(i => i.quoteKey);
     const quotes = await zerodha.getQuotes(apiKey, accessToken, quoteKeys);
@@ -437,7 +448,7 @@ export async function registerRoutes(
         symbol: instr.symbol,
         exchange: instr.exchange,
         interval: "quote",
-        timestamp: new Date(q.timestamp || Date.now()),
+        timestamp: new Date(q.timestamp || now),
         open: q.ohlc.open,
         high: q.ohlc.high,
         low: q.ohlc.low,
@@ -448,22 +459,49 @@ export async function registerRoutes(
     }
     await storage.saveMarketCandles(userId, quoteRows);
 
+    const intradayIntervals = ["minute", "5minute", "15minute", "60minute"];
     let totalCandles = 0;
+
     for (const instr of TRACKED_INSTRUMENTS) {
-      const candles = await zerodha.getHistoricalData(
-        apiKey, accessToken, instr.token, "5minute", todayStart, todayEnd
-      );
-      const rows = candles.map(([ts, o, h, l, c, vol, oi]) => ({
-        symbol: instr.symbol,
-        exchange: instr.exchange,
-        interval: "5minute",
-        timestamp: new Date(ts),
-        open: o, high: h, low: l, close: c,
-        volume: vol || 0,
-        oi: oi || 0,
-      }));
-      await storage.saveMarketCandles(userId, rows);
-      totalCandles += rows.length;
+      for (const tfInterval of intradayIntervals) {
+        try {
+          const candles = await zerodha.getHistoricalData(
+            apiKey, accessToken, instr.token, tfInterval, todayStart, todayEnd
+          );
+          const rows = candles.map(([ts, o, h, l, c, vol, oi]) => ({
+            symbol: instr.symbol,
+            exchange: instr.exchange,
+            interval: tfInterval,
+            timestamp: new Date(ts),
+            open: o, high: h, low: l, close: c,
+            volume: vol || 0,
+            oi: oi || 0,
+          }));
+          await storage.saveMarketCandles(userId, rows);
+          totalCandles += rows.length;
+        } catch (err: any) {
+          console.error(`[market] ${instr.symbol} ${tfInterval} fetch failed:`, err.message);
+        }
+      }
+
+      try {
+        const dailyCandles = await zerodha.getHistoricalData(
+          apiKey, accessToken, instr.token, "day", yearAgo, now
+        );
+        const rows = dailyCandles.map(([ts, o, h, l, c, vol, oi]) => ({
+          symbol: instr.symbol,
+          exchange: instr.exchange,
+          interval: "day",
+          timestamp: new Date(ts),
+          open: o, high: h, low: l, close: c,
+          volume: vol || 0,
+          oi: oi || 0,
+        }));
+        await storage.saveMarketCandles(userId, rows);
+        totalCandles += rows.length;
+      } catch (err: any) {
+        console.error(`[market] ${instr.symbol} day fetch failed:`, err.message);
+      }
     }
 
     return {

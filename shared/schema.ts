@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, real, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, real, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -86,7 +86,9 @@ export const marketData = pgTable("market_data", {
   volume: integer("volume").default(0),
   oi: real("oi").default(0),
   fetchedAt: timestamp("fetched_at").notNull().defaultNow(),
-});
+}, (table) => ({
+  uniqCandle: uniqueIndex("market_data_uniq_idx").on(table.userId, table.symbol, table.interval, table.timestamp),
+}));
 
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
