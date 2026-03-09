@@ -1,18 +1,26 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-} from "recharts";
-import { TrendingUp, TrendingDown, RefreshCw, Database, Activity, Plug, Wifi, WifiOff } from "lucide-react";
+import { TrendingUp, TrendingDown, RefreshCw, Database, Plug, WifiOff, Layers } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "wouter";
+import { useTheme } from "@/lib/theme";
 import type { MarketData } from "@shared/schema";
+import {
+  createChart,
+  CrosshairMode,
+  ColorType,
+  type IChartApi,
+  type ISeriesApi,
+  type CandlestickData,
+  type HistogramData,
+  type LineData,
+} from "lightweight-charts";
 
 const INTERVALS = [
   { label: "1 min",  value: "minute" },
@@ -40,90 +48,252 @@ interface LiveTick {
   timestamp: string;
 }
 
-function LiveBadge({ connected }: { connected: boolean }) {
+function toUnixSec(ts: string | Date): number {
+  return Math.floor(new Date(ts).getTime() / 1000);
+}
+
+function computeEma(data: { time: number; value: number }[], period: number): LineData[] {
+  if (data.length === 0) return [];
+  const k = 2 / (period + 1);
+  let ema = data[0].value;
+  const result: LineData[] = [];
+  for (let i = 0; i < data.length; i++) {
+    if (i === 0) {
+      ema = data[i].value;
+    } else {
+      ema = data[i].value * k + ema * (1 - k);
+    }
+    if (i >= period - 1) {
+      result.push({ time: data[i].time as any, value: parseFloat(ema.toFixed(2)) });
+    }
+  }
+  return result;
+}
+
+function getChartColors(theme: string) {
+  const dark = theme === "dark";
+  return {
+    background: dark ? "#0f1117" : "#ffffff",
+    text: dark ? "#94a3b8" : "#64748b",
+    grid: dark ? "#1e293b" : "#f1f5f9",
+    border: dark ? "#1e293b" : "#e2e8f0",
+    crosshair: dark ? "#475569" : "#94a3b8",
+    upColor: "#10b981",
+    downColor: "#ef4444",
+    upWick: "#10b981",
+    downWick: "#ef4444",
+    upVolume: "rgba(16,185,129,0.35)",
+    downVolume: "rgba(239,68,68,0.35)",
+    ema9: "#f59e0b",
+    ema21: "#818cf8",
+  };
+}
+
+interface TradingChartProps {
+  candles: MarketData[];
+  liveTick?: LiveTick;
+  isLoading: boolean;
+}
+
+function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
+  const ema9Ref = useRef<ISeriesApi<"Line"> | null>(null);
+  const ema21Ref = useRef<ISeriesApi<"Line"> | null>(null);
+  const { theme } = useTheme();
+
+  const buildCandleData = useCallback((): CandlestickData[] => {
+    const seen = new Set<number>();
+    return candles
+      .map(c => ({ time: toUnixSec(c.timestamp) as any, open: c.open, high: c.high, low: c.low, close: c.close }))
+      .filter(c => { if (seen.has(c.time)) return false; seen.add(c.time); return true; })
+      .sort((a, b) => a.time - b.time);
+  }, [candles]);
+
+  const buildVolumeData = useCallback((): HistogramData[] => {
+    const seen = new Set<number>();
+    const colors = getChartColors(theme);
+    return candles
+      .map(c => ({
+        time: toUnixSec(c.timestamp) as any,
+        value: c.volume || 0,
+        color: c.close >= c.open ? colors.upVolume : colors.downVolume,
+      }))
+      .filter(c => { if (seen.has(c.time)) return false; seen.add(c.time); return true; })
+      .sort((a, b) => a.time - b.time);
+  }, [candles, theme]);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const colors = getChartColors(theme);
+
+    const chart = createChart(containerRef.current, {
+      layout: {
+        background: { type: ColorType.Solid, color: colors.background },
+        textColor: colors.text,
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 11,
+      },
+      grid: {
+        vertLines: { color: colors.grid },
+        horzLines: { color: colors.grid },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: colors.crosshair, width: 1, style: 2, labelBackgroundColor: "#1e293b" },
+        horzLine: { color: colors.crosshair, width: 1, style: 2, labelBackgroundColor: "#1e293b" },
+      },
+      rightPriceScale: {
+        borderColor: colors.border,
+        scaleMargins: { top: 0.08, bottom: 0.28 },
+      },
+      timeScale: {
+        borderColor: colors.border,
+        timeVisible: true,
+        secondsVisible: false,
+        barSpacing: 8,
+        fixLeftEdge: true,
+      },
+      handleScroll: true,
+      handleScale: true,
+    });
+
+    const candleSeries = chart.addCandlestickSeries({
+      upColor: colors.upColor,
+      downColor: colors.downColor,
+      borderUpColor: colors.upColor,
+      borderDownColor: colors.downColor,
+      wickUpColor: colors.upWick,
+      wickDownColor: colors.downWick,
+    });
+
+    const volumeSeries = chart.addHistogramSeries({
+      priceFormat: { type: "volume" },
+      priceScaleId: "volume",
+    });
+    chart.priceScale("volume").applyOptions({
+      scaleMargins: { top: 0.78, bottom: 0 },
+    });
+
+    const ema9Series = chart.addLineSeries({
+      color: colors.ema9,
+      lineWidth: 1,
+      title: "EMA 9",
+      priceLineVisible: false,
+      lastValueVisible: true,
+      crosshairMarkerVisible: false,
+    });
+
+    const ema21Series = chart.addLineSeries({
+      color: colors.ema21,
+      lineWidth: 1,
+      title: "EMA 21",
+      priceLineVisible: false,
+      lastValueVisible: true,
+      crosshairMarkerVisible: false,
+    });
+
+    chartRef.current = chart;
+    candleSeriesRef.current = candleSeries;
+    volumeSeriesRef.current = volumeSeries;
+    ema9Ref.current = ema9Series;
+    ema21Ref.current = ema21Series;
+
+    const handleResize = () => {
+      if (containerRef.current) {
+        chart.applyOptions({ width: containerRef.current.clientWidth });
+      }
+    };
+    const ro = new ResizeObserver(handleResize);
+    ro.observe(containerRef.current);
+
+    return () => {
+      ro.disconnect();
+      chart.remove();
+      chartRef.current = null;
+      candleSeriesRef.current = null;
+      volumeSeriesRef.current = null;
+      ema9Ref.current = null;
+      ema21Ref.current = null;
+    };
+  }, [theme]);
+
+  useEffect(() => {
+    if (!candleSeriesRef.current || !volumeSeriesRef.current) return;
+    const candleData = buildCandleData();
+    const volumeData = buildVolumeData();
+    candleSeriesRef.current.setData(candleData);
+    volumeSeriesRef.current.setData(volumeData);
+
+    if (ema9Ref.current && ema21Ref.current) {
+      const closes = candleData.map(c => ({ time: c.time as number, value: c.close }));
+      ema9Ref.current.setData(computeEma(closes, 9));
+      ema21Ref.current.setData(computeEma(closes, 21));
+    }
+
+    if (candleData.length > 0) {
+      chartRef.current?.timeScale().fitContent();
+    }
+  }, [buildCandleData, buildVolumeData]);
+
+  useEffect(() => {
+    if (!liveTick || !candleSeriesRef.current || !volumeSeriesRef.current) return;
+    const t = toUnixSec(liveTick.timestamp) as any;
+    const colors = getChartColors(theme);
+    candleSeriesRef.current.update({
+      time: t, open: liveTick.open, high: liveTick.high,
+      low: liveTick.low, close: liveTick.ltp,
+    });
+    volumeSeriesRef.current.update({
+      time: t, value: liveTick.volume || 0,
+      color: liveTick.ltp >= liveTick.open ? colors.upVolume : colors.downVolume,
+    });
+  }, [liveTick, theme]);
+
+  if (isLoading) return <Skeleton className="h-[480px] w-full rounded-none" />;
+
   return (
-    <Badge
-      variant={connected ? "default" : "secondary"}
-      className={`flex items-center gap-1.5 text-xs ${connected ? "bg-emerald-600 hover:bg-emerald-600" : ""}`}
-      data-testid="badge-live-status"
-    >
-      {connected ? (
-        <>
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
-          </span>
-          LIVE
-        </>
-      ) : (
-        <>
-          <WifiOff className="w-3 h-3" />
-          Offline
-        </>
-      )}
-    </Badge>
+    <div
+      ref={containerRef}
+      className="w-full h-[480px]"
+      data-testid="chart-tradingview"
+    />
   );
 }
 
-function QuoteCard({ tick, isLive }: { tick: LiveTick; isLive: boolean }) {
+function QuoteRow({ tick, isLive }: { tick: LiveTick; isLive: boolean }) {
   const isUp = tick.changePct >= 0;
   return (
-    <Card className={`hover-elevate transition-all duration-300 ${isLive ? "ring-1 ring-emerald-500/30" : ""}`}>
-      <CardContent className="p-5">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{tick.symbol}</p>
-            <p
-              className={`text-3xl font-bold tabular-nums mt-1 transition-colors duration-500`}
-              data-testid={`text-ltp-${tick.symbol.replace(" ", "-")}`}
-            >
-              {tick.ltp.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
-            </p>
-            <div className="flex items-center gap-1 mt-1">
-              {isUp
-                ? <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
-                : <TrendingDown className="w-3.5 h-3.5 text-red-500" />}
-              <span className={`text-sm font-semibold ${isUp ? "text-emerald-500" : "text-red-500"}`}>
-                {isUp ? "+" : ""}{tick.change.toFixed(2)} ({isUp ? "+" : ""}{tick.changePct.toFixed(2)}%)
-              </span>
-            </div>
-          </div>
-          <div className="text-right space-y-1">
-            <div className="flex flex-col items-end gap-1">
-              <Badge variant="outline" className="text-xs">{tick.exchange}</Badge>
-              <Badge
-                className={`text-[10px] px-1.5 py-0 ${tick.source === "zerodha" ? "bg-blue-600/20 text-blue-400 border-blue-600/30" : "bg-orange-600/20 text-orange-400 border-orange-600/30"}`}
-                variant="outline"
-              >
-                {tick.source === "zerodha" ? "Zerodha" : "NSE India"}
-              </Badge>
-            </div>
-            <div className="text-xs text-muted-foreground space-y-0.5 mt-1">
-              <p>H: <span className="text-emerald-500 font-medium">{tick.high.toLocaleString("en-IN")}</span></p>
-              <p>L: <span className="text-red-500 font-medium">{tick.low.toLocaleString("en-IN")}</span></p>
-              <p>O: {tick.open.toLocaleString("en-IN")}</p>
-            </div>
-          </div>
-        </div>
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <div className="text-xs text-muted-foreground">
-            Vol: {tick.volume.toLocaleString("en-IN")}
-            {tick.oi > 0 && <> · OI: {tick.oi.toLocaleString("en-IN")}</>}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {new Date(tick.timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+    <div
+      className={`flex items-center justify-between gap-4 px-4 py-3 rounded-lg border transition-all duration-300 ${isLive ? "border-emerald-500/20 bg-emerald-500/5" : "border-border bg-muted/30"}`}
+      data-testid={`quote-card-${tick.symbol.replace(" ", "-")}`}
+    >
+      <div className="flex items-center gap-3">
+        <div className={`w-2 h-2 rounded-full ${isLive ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground"}`} />
+        <div>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">{tick.symbol}</p>
+          <p className="text-xl font-bold tabular-nums leading-tight" data-testid={`text-ltp-${tick.symbol.replace(" ", "-")}`}>
+            {tick.ltp.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
           </p>
         </div>
-        <div className="mt-2 h-1 rounded-full bg-muted overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all duration-1000 ${isUp ? "bg-emerald-500" : "bg-red-500"}`}
-            style={{
-              width: `${Math.min(100, Math.abs(tick.changePct) * 10)}%`,
-            }}
-          />
+        <div className={`flex items-center gap-1 text-sm font-semibold ${isUp ? "text-emerald-500" : "text-red-500"}`}>
+          {isUp ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+          {isUp ? "+" : ""}{tick.change.toFixed(2)} ({isUp ? "+" : ""}{tick.changePct.toFixed(2)}%)
         </div>
-      </CardContent>
-    </Card>
+      </div>
+      <div className="hidden sm:flex items-center gap-5 text-xs text-muted-foreground">
+        <span>O: <span className="text-foreground font-medium">{tick.open.toLocaleString("en-IN")}</span></span>
+        <span>H: <span className="text-emerald-500 font-medium">{tick.high.toLocaleString("en-IN")}</span></span>
+        <span>L: <span className="text-red-500 font-medium">{tick.low.toLocaleString("en-IN")}</span></span>
+        <span>Vol: <span className="text-foreground font-medium">{tick.volume.toLocaleString("en-IN")}</span></span>
+        {tick.oi > 0 && <span>OI: <span className="text-foreground font-medium">{tick.oi.toLocaleString("en-IN")}</span></span>}
+        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${tick.source === "zerodha" ? "text-blue-400 border-blue-500/30" : "text-orange-400 border-orange-500/30"}`}>
+          {tick.source === "zerodha" ? "Zerodha" : "NSE"}
+        </Badge>
+      </div>
+    </div>
   );
 }
 
@@ -133,7 +303,6 @@ export default function MarketPage() {
   const [interval, setInterval] = useState("5minute");
   const [liveTicks, setLiveTicks] = useState<Record<string, LiveTick>>({});
   const [streamConnected, setStreamConnected] = useState(false);
-  const [streamError, setStreamError] = useState<string | null>(null);
   const esRef = useRef<EventSource | null>(null);
 
   const { data: stats } = useQuery<any>({ queryKey: ["/api/dashboard/stats"] });
@@ -153,33 +322,19 @@ export default function MarketPage() {
   });
 
   const connectStream = useCallback(() => {
-    if (esRef.current) {
-      esRef.current.close();
-      esRef.current = null;
-    }
-
+    if (esRef.current) { esRef.current.close(); esRef.current = null; }
     const es = new EventSource("/api/market-data/stream", { withCredentials: true });
     esRef.current = es;
-
-    es.onopen = () => {
-      setStreamConnected(true);
-      setStreamError(null);
-    };
-
+    es.onopen = () => setStreamConnected(true);
     es.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === "tick" && msg.data) {
           setLiveTicks(prev => ({ ...prev, ...msg.data }));
           setStreamConnected(true);
-          setStreamError(null);
-        } else if (msg.type === "error") {
-          setStreamError(msg.message);
-          setStreamConnected(false);
         }
       } catch {}
     };
-
     es.onerror = () => {
       setStreamConnected(false);
       es.close();
@@ -190,10 +345,7 @@ export default function MarketPage() {
 
   useEffect(() => {
     connectStream();
-    return () => {
-      esRef.current?.close();
-      esRef.current = null;
-    };
+    return () => { esRef.current?.close(); esRef.current = null; };
   }, [connectStream]);
 
   const fetchMutation = useMutation({
@@ -210,243 +362,137 @@ export default function MarketPage() {
     },
   });
 
-  const chartData = candles.map(c => ({
-    time: new Date(c.timestamp).toLocaleString("en-IN", {
-      month: "short", day: "numeric",
-      ...(interval !== "day" ? { hour: "2-digit", minute: "2-digit" } : {}),
-    }),
-    close: c.close,
-    open: c.open,
-    high: c.high,
-    low: c.low,
-    volume: c.volume || 0,
-  }));
-
   const activeTicks = Object.values(liveTicks);
-  const hasLive = activeTicks.length > 0;
-
   const selectedTick = liveTicks[symbol];
-  const dayHigh = selectedTick ? selectedTick.high : (candles.length > 0 ? Math.max(...candles.map(c => c.high)) : 0);
-  const dayLow = selectedTick ? selectedTick.low : (candles.length > 0 ? Math.min(...candles.map(c => c.low)) : 0);
-  const firstCandle = candles[0];
   const latestCandle = candles[candles.length - 1];
-
-  const sourceLabel = activeTicks.length > 0 && activeTicks[0].source === "zerodha"
-    ? "Zerodha"
-    : "NSE India";
+  const ltp = selectedTick?.ltp ?? latestCandle?.close ?? 0;
+  const change = selectedTick?.change ?? 0;
+  const changePct = selectedTick?.changePct ?? 0;
 
   return (
-    <div className="p-6 space-y-6 overflow-auto h-full">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight" data-testid="text-market-title">Market Data</h1>
-            <p className="text-sm text-muted-foreground">
-              NIFTY 50 &amp; NIFTY BANK — live from {sourceLabel}, updating every 3s
-            </p>
+    <div className="flex flex-col h-full overflow-hidden">
+      <div className="px-5 pt-5 pb-3 space-y-3 shrink-0">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-3">
+            <div>
+              <h1 className="text-xl font-bold tracking-tight" data-testid="text-market-title">Charts</h1>
+              <p className="text-xs text-muted-foreground">NSE live data · TradingView-style charting</p>
+            </div>
+            <Badge
+              variant={streamConnected ? "default" : "secondary"}
+              className={`flex items-center gap-1.5 text-[10px] px-2 py-0.5 ${streamConnected ? "bg-emerald-600 hover:bg-emerald-600" : ""}`}
+              data-testid="badge-live-status"
+            >
+              {streamConnected ? (
+                <><span className="relative flex h-1.5 w-1.5"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" /><span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" /></span>LIVE</>
+              ) : (
+                <><WifiOff className="w-2.5 h-2.5" />Offline</>
+              )}
+            </Badge>
           </div>
-          <LiveBadge connected={streamConnected} />
+          <div className="flex items-center gap-2">
+            {!brokerConnected && (
+              <Link href="/brokers">
+                <Button variant="ghost" size="sm" className="text-muted-foreground text-xs">
+                  <Plug className="w-3.5 h-3.5 mr-1.5" />Connect Broker
+                </Button>
+              </Link>
+            )}
+            <Button
+              onClick={() => fetchMutation.mutate()}
+              disabled={fetchMutation.isPending}
+              variant="secondary"
+              size="sm"
+              data-testid="button-fetch-market"
+            >
+              <Database className={`w-3.5 h-3.5 mr-1.5 ${fetchMutation.isPending ? "animate-spin" : ""}`} />
+              {fetchMutation.isPending ? "Storing..." : "Store to DB"}
+            </Button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {!brokerConnected && (
-            <Link href="/brokers">
-              <Button variant="ghost" size="sm" className="text-muted-foreground">
-                <Plug className="w-3.5 h-3.5 mr-2" />Connect Broker for OI & Volume
-              </Button>
-            </Link>
-          )}
-          <Button
-            onClick={() => fetchMutation.mutate()}
-            disabled={fetchMutation.isPending}
-            variant="secondary"
-            data-testid="button-fetch-market"
-          >
-            <Database className={`w-4 h-4 mr-2 ${fetchMutation.isPending ? "animate-spin" : ""}`} />
-            {fetchMutation.isPending ? "Storing..." : "Store to DB"}
-          </Button>
-        </div>
+
+        {activeTicks.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {SYMBOLS.map(s => {
+              const tick = liveTicks[s];
+              if (!tick) return null;
+              return <QuoteRow key={s} tick={tick} isLive={streamConnected} />;
+            })}
+          </div>
+        )}
       </div>
 
-      {streamError && (
-        <Card className="border-destructive/40">
-          <CardContent className="p-3 flex items-center gap-2">
-            <WifiOff className="w-4 h-4 text-destructive shrink-0" />
-            <p className="text-sm text-destructive">{streamError} — reconnecting...</p>
-          </CardContent>
-        </Card>
-      )}
-
-      {!hasLive ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {SYMBOLS.map(s => (
-            <Card key={s}>
-              <CardContent className="p-5">
-                <Skeleton className="h-28 w-full" />
-                <p className="text-xs text-center text-muted-foreground mt-2">Waiting for live data...</p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {SYMBOLS.map(s => {
-            const tick = liveTicks[s];
-            if (!tick) return null;
-            return <QuoteCard key={s} tick={tick} isLive={streamConnected} />;
-          })}
-        </div>
-      )}
-
-      <Card>
-        <CardHeader className="pb-3">
+      <Card className="mx-5 mb-5 flex-1 flex flex-col overflow-hidden min-h-0">
+        <CardHeader className="px-4 py-3 border-b border-border shrink-0">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Activity className="w-4 h-4" />
-              Price Chart
-            </CardTitle>
-            <div className="flex items-center gap-2">
-              <Select value={symbol} onValueChange={setSymbol}>
-                <SelectTrigger className="w-36 h-8 text-xs" data-testid="select-symbol">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SYMBOLS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <Select value={interval} onValueChange={setInterval}>
-                <SelectTrigger className="w-24 h-8 text-xs" data-testid="select-interval">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {INTERVALS.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          {(candles.length > 0 || selectedTick) && (
-            <div className="flex flex-wrap gap-4 text-xs text-muted-foreground mt-1">
-              <span>Open: <strong>{(selectedTick?.open || firstCandle?.open || 0).toLocaleString("en-IN")}</strong></span>
-              <span>High: <strong className="text-emerald-500">{dayHigh.toLocaleString("en-IN")}</strong></span>
-              <span>Low: <strong className="text-red-500">{dayLow.toLocaleString("en-IN")}</strong></span>
-              <span>LTP: <strong className={selectedTick?.changePct >= 0 ? "text-emerald-500" : "text-red-500"}>
-                {(selectedTick?.ltp || latestCandle?.close || 0).toLocaleString("en-IN")}
-              </strong></span>
-              {selectedTick && (
-                <span className={selectedTick.changePct >= 0 ? "text-emerald-500" : "text-red-500"}>
-                  {selectedTick.changePct >= 0 ? "+" : ""}{selectedTick.change.toFixed(2)} ({selectedTick.changePct >= 0 ? "+" : ""}{selectedTick.changePct.toFixed(2)}%)
-                </span>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <Select value={symbol} onValueChange={setSymbol}>
+                  <SelectTrigger className="w-32 h-8 text-xs font-semibold" data-testid="select-symbol">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SYMBOLS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={interval} onValueChange={setInterval}>
+                  <SelectTrigger className="w-24 h-8 text-xs" data-testid="select-interval">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {INTERVALS.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {(candles.length > 0 || selectedTick) && (
+                <div className="hidden sm:flex items-center gap-3 text-xs text-muted-foreground">
+                  <span>O: <strong className="text-foreground">{(selectedTick?.open || latestCandle?.open || 0).toLocaleString("en-IN")}</strong></span>
+                  <span>H: <strong className="text-emerald-500">{(selectedTick?.high || latestCandle?.high || 0).toLocaleString("en-IN")}</strong></span>
+                  <span>L: <strong className="text-red-500">{(selectedTick?.low || latestCandle?.low || 0).toLocaleString("en-IN")}</strong></span>
+                  <span>LTP: <strong className={changePct >= 0 ? "text-emerald-500" : "text-red-500"}>{ltp.toLocaleString("en-IN")}</strong></span>
+                  {selectedTick && (
+                    <span className={`font-semibold ${changePct >= 0 ? "text-emerald-500" : "text-red-500"}`}>
+                      {changePct >= 0 ? "+" : ""}{change.toFixed(2)} ({changePct >= 0 ? "+" : ""}{changePct.toFixed(2)}%)
+                    </span>
+                  )}
+                </div>
               )}
             </div>
-          )}
+
+            <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+              <span className="flex items-center gap-1">
+                <span className="inline-block w-5 h-0.5 bg-amber-400" />EMA 9
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="inline-block w-5 h-0.5 bg-indigo-400" />EMA 21
+              </span>
+              <Layers className="w-3.5 h-3.5 ml-1" />
+            </div>
+          </div>
         </CardHeader>
-        <CardContent>
-          {candlesLoading ? (
-            <Skeleton className="h-72 w-full" />
-          ) : chartData.length === 0 ? (
-            <div className="h-72 flex flex-col items-center justify-center gap-3">
-              <Database className="w-8 h-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">No candle data for {symbol} ({interval}).</p>
+        <CardContent className="p-0 flex-1 overflow-hidden">
+          {candles.length === 0 && !candlesLoading ? (
+            <div className="h-full flex flex-col items-center justify-center gap-4">
+              <Database className="w-10 h-10 text-muted-foreground/50" />
+              <div className="text-center">
+                <p className="text-sm font-medium">No chart data yet</p>
+                <p className="text-xs text-muted-foreground mt-1">Store market data to display the chart for {symbol} ({INTERVALS.find(i => i.value === interval)?.label})</p>
+              </div>
               <Button size="sm" onClick={() => fetchMutation.mutate()} disabled={fetchMutation.isPending}>
-                <RefreshCw className="w-3.5 h-3.5 mr-2" />Store Data
+                <RefreshCw className={`w-3.5 h-3.5 mr-2 ${fetchMutation.isPending ? "animate-spin" : ""}`} />
+                {fetchMutation.isPending ? "Fetching..." : "Fetch & Store Data"}
               </Button>
             </div>
           ) : (
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-                  <XAxis
-                    dataKey="time"
-                    tick={{ fontSize: 10 }}
-                    className="fill-muted-foreground"
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis
-                    tick={{ fontSize: 10 }}
-                    className="fill-muted-foreground"
-                    domain={["auto", "auto"]}
-                    tickFormatter={v => v.toLocaleString("en-IN")}
-                    width={75}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "hsl(var(--card))",
-                      border: "1px solid hsl(var(--border))",
-                      borderRadius: "6px",
-                      fontSize: "12px",
-                    }}
-                    formatter={(val: any) => [val.toLocaleString("en-IN"), "Price"]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="close"
-                    stroke="hsl(var(--primary))"
-                    strokeWidth={2}
-                    fill="url(#priceGradient)"
-                    dot={false}
-                    activeDot={{ r: 4 }}
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <TradingChart
+              candles={candles}
+              liveTick={selectedTick}
+              isLoading={candlesLoading}
+            />
           )}
         </CardContent>
       </Card>
-
-      {candles.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Recent Candles — {symbol} ({interval})</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="text-left py-2 pr-4">Time</th>
-                    <th className="text-right py-2 px-4">Open</th>
-                    <th className="text-right py-2 px-4">High</th>
-                    <th className="text-right py-2 px-4">Low</th>
-                    <th className="text-right py-2 px-4">Close</th>
-                    <th className="text-right py-2 pl-4">Volume</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...candles].reverse().slice(0, 30).map((c, i) => {
-                    const bullish = c.close >= c.open;
-                    return (
-                      <tr key={c.id} className="border-b border-border/50 last:border-0" data-testid={`row-candle-${i}`}>
-                        <td className="py-1.5 pr-4 text-muted-foreground">
-                          {new Date(c.timestamp).toLocaleString("en-IN", {
-                            month: "short", day: "numeric",
-                            ...(interval !== "day" ? { hour: "2-digit", minute: "2-digit" } : {}),
-                          })}
-                        </td>
-                        <td className="py-1.5 px-4 text-right tabular-nums">{c.open.toLocaleString("en-IN")}</td>
-                        <td className="py-1.5 px-4 text-right tabular-nums text-emerald-500">{c.high.toLocaleString("en-IN")}</td>
-                        <td className="py-1.5 px-4 text-right tabular-nums text-red-500">{c.low.toLocaleString("en-IN")}</td>
-                        <td className={`py-1.5 px-4 text-right tabular-nums font-semibold ${bullish ? "text-emerald-500" : "text-red-500"}`}>
-                          {c.close.toLocaleString("en-IN")}
-                        </td>
-                        <td className="py-1.5 pl-4 text-right tabular-nums text-muted-foreground">
-                          {(c.volume || 0).toLocaleString("en-IN")}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

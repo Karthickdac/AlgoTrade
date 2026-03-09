@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, TrendingUp, Plug, ShieldCheck, History,
-  Bell, CreditCard, LogOut, Sun, Moon, Bot, BarChart2, FlaskConical,
+  Bell, CreditCard, LogOut, Sun, Moon, Bot, CandlestickChart, FlaskConical,
   Activity, Wallet,
 } from "lucide-react";
 import {
@@ -18,7 +18,7 @@ const mainItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard, adminOnly: false },
   { title: "Live Trade", url: "/live-trade", icon: Activity, adminOnly: false },
   { title: "Portfolio", url: "/portfolio", icon: Wallet, adminOnly: false },
-  { title: "Market Data", url: "/market", icon: BarChart2, adminOnly: false },
+  { title: "Charts", url: "/market", icon: CandlestickChart, adminOnly: false },
   { title: "Strategies", url: "/strategies", icon: TrendingUp, adminOnly: false },
   { title: "Backtesting", url: "/backtest", icon: FlaskConical, adminOnly: true },
   { title: "Brokers", url: "/brokers", icon: Plug, adminOnly: false },
