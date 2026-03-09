@@ -276,47 +276,73 @@ function generateSignals(type: string, candles: Candle[], params: Record<string,
       const e21 = ema(closes, params.ema2 ?? 21);
       const e50 = ema(closes, params.ema3 ?? 50);
       const rsiArr = rsi(closes, params.rsiPeriod ?? 14);
-      const atrArr = atr(candles, 14);
+      const zonePct = params.zonePct ?? 0.8;
+      let lastSignalBar = -10;
       return candles.map((c, i) => {
         if (i < 55 || !e9[i] || !e21[i] || !e50[i]) return 0;
-        const tripleUp   = e9[i]  > e21[i]  && e21[i]  > e50[i];
-        const tripleDown = e9[i]  < e21[i]  && e21[i]  < e50[i];
-        const prevUp     = e9[i-1] > e21[i-1] && e21[i-1] > e50[i-1];
-        const prevDown   = e9[i-1] < e21[i-1] && e21[i-1] < e50[i-1];
+        const tripleUp   = e9[i] > e21[i] && e21[i] > e50[i];
+        const tripleDown = e9[i] < e21[i] && e21[i] < e50[i];
         const rsiZone    = rsiArr[i];
-        const aboveE9    = c.close > e9[i];
-        const belowE9    = c.close < e9[i];
         const bullCandle = c.close > c.open;
         const bearCandle = c.close < c.open;
-        if (tripleUp && !prevUp && rsiZone > 50 && rsiZone < 75 && aboveE9 && bullCandle) return 1;
-        if (tripleDown && !prevDown && rsiZone < 50 && rsiZone > 25 && belowE9 && bearCandle) return -1;
-        if (!atrArr[i]) return 0;
-        const pullbackBuy  = tripleUp && prevUp && c.low < e21[i] && c.close > e21[i] && bullCandle && rsiZone < 60;
-        const pullbackSell = tripleDown && prevDown && c.high > e21[i] && c.close < e21[i] && bearCandle && rsiZone > 40;
-        if (pullbackBuy) return 1;
-        if (pullbackSell) return -1;
+        if (i - lastSignalBar < 3) return 0;
+        if (tripleUp) {
+          const near21 = candles.slice(Math.max(0, i - 5), i + 1).some(
+            (b, j, arr) => j < arr.length - 1
+              ? b.low <= e21[i] * (1 + zonePct / 100)
+              : c.close > e21[i] && (c.low / e21[i] - 1) * 100 < zonePct * 2
+          );
+          if (near21 && bullCandle && rsiZone > 40 && rsiZone < 68) {
+            lastSignalBar = i; return 1;
+          }
+        }
+        if (tripleDown) {
+          const near21 = candles.slice(Math.max(0, i - 5), i + 1).some(
+            (b, j, arr) => j < arr.length - 1
+              ? b.high >= e21[i] * (1 - zonePct / 100)
+              : c.close < e21[i] && (1 - c.high / e21[i]) * 100 < zonePct * 2
+          );
+          if (near21 && bearCandle && rsiZone < 60 && rsiZone > 32) {
+            lastSignalBar = i; return -1;
+          }
+        }
         return 0;
       }) as Signal[];
     }
 
     case "ema_pullback": {
-      const e21 = ema(closes, params.emaMid ?? 21);
-      const e50 = ema(closes, params.emaSlow ?? 50);
-      const e200 = ema(closes, params.emaLong ?? 200);
+      const e21  = ema(closes, params.emaMid ?? 21);
+      const e50  = ema(closes, params.emaSlow ?? 50);
+      const e100 = ema(closes, params.emaLong ?? 100);
       const rsiArr = rsi(closes, params.rsiPeriod ?? 14);
+      const lookback = params.pullbackBars ?? 5;
+      const zonePct  = params.zonePct ?? 1.2;
+      let lastSignalBar = -5;
       return candles.map((c, i) => {
-        if (i < 205 || !e21[i] || !e50[i] || !e200[i]) return 0;
-        const majorTrendUp   = e50[i] > e200[i];
-        const majorTrendDown = e50[i] < e200[i];
-        const prevC = candles[i - 1];
-        const priceTouchedE21Up   = prevC.low  <= e21[i - 1] && c.close > e21[i];
-        const priceTouchedE21Down = prevC.high >= e21[i - 1] && c.close < e21[i];
+        if (i < 105 || !e21[i] || !e50[i] || !e100[i]) return 0;
+        if (i - lastSignalBar < 4) return 0;
+        const trendUp   = e21[i] > e50[i] && e50[i] > e100[i];
+        const trendDown = e21[i] < e50[i] && e50[i] < e100[i];
         const bullCandle = c.close > c.open;
         const bearCandle = c.close < c.open;
-        const rsiOk = rsiArr[i] > 40 && rsiArr[i] < 70;
-        const rsiBearOk = rsiArr[i] > 30 && rsiArr[i] < 60;
-        if (majorTrendUp && priceTouchedE21Up && bullCandle && rsiOk && c.close > e50[i]) return 1;
-        if (majorTrendDown && priceTouchedE21Down && bearCandle && rsiBearOk && c.close < e50[i]) return -1;
+        if (trendUp) {
+          const recentLow = Math.min(...candles.slice(Math.max(0, i - lookback), i + 1).map(b => b.low));
+          const touchedZone = recentLow <= e21[i] * (1 + zonePct / 100);
+          const bouncing    = c.close > e21[i] && bullCandle;
+          const rsiOk       = rsiArr[i] > 38 && rsiArr[i] < 68;
+          if (touchedZone && bouncing && rsiOk) {
+            lastSignalBar = i; return 1;
+          }
+        }
+        if (trendDown) {
+          const recentHigh = Math.max(...candles.slice(Math.max(0, i - lookback), i + 1).map(b => b.high));
+          const touchedZone = recentHigh >= e21[i] * (1 - zonePct / 100);
+          const rejecting   = c.close < e21[i] && bearCandle;
+          const rsiOk       = rsiArr[i] > 32 && rsiArr[i] < 62;
+          if (touchedZone && rejecting && rsiOk) {
+            lastSignalBar = i; return -1;
+          }
+        }
         return 0;
       }) as Signal[];
     }
@@ -479,6 +505,6 @@ export const DEFAULT_PARAMS: Record<string, Record<string, any>> = {
   options_scalper:   { fastPeriod: 5, slowPeriod: 13, slMultiplier: 1.0, rrRatio: 1.5 },
   gamma_scalper:     { slMultiplier: 1.0, rrRatio: 1.0 },
   ai_prediction:     { slMultiplier: 1.5, rrRatio: 2.0 },
-  multi_trend:       { ema1: 9, ema2: 21, ema3: 50, rsiPeriod: 14, slMultiplier: 1.0, rrRatio: 2.0 },
-  ema_pullback:      { emaMid: 21, emaSlow: 50, emaLong: 200, rsiPeriod: 14, slMultiplier: 1.2, rrRatio: 2.5 },
+  multi_trend:       { ema1: 9, ema2: 21, ema3: 50, rsiPeriod: 14, zonePct: 0.8, slMultiplier: 1.0, rrRatio: 2.0 },
+  ema_pullback:      { emaMid: 21, emaSlow: 50, emaLong: 100, rsiPeriod: 14, pullbackBars: 5, zonePct: 1.2, slMultiplier: 1.2, rrRatio: 2.5 },
 };

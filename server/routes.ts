@@ -759,7 +759,7 @@ export async function registerRoutes(
       name: "EMA Pullback Rider ⭐",
       type: "ema_pullback",
       instrument: "NIFTY",
-      description: "High win-rate swing strategy. Waits for price to pull back and touch the 21 EMA in an established 50/200 EMA trend, then enters on the bounce. Best on Daily charts with 2.5:1 reward-to-risk.",
+      description: "High win-rate swing strategy. Waits for price to pull back within 1.2% of the 21 EMA while the 21/50/100 EMAs are aligned. Enters on the bounce with ATR stop and 2.5:1 reward-to-risk. Best on Daily charts.",
     },
   ];
 
