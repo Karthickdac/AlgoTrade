@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -195,7 +195,7 @@ export default function BacktestPage() {
   const [symbol, setSymbol] = useState("NIFTY 50");
   const [interval, setInterval] = useState("day");
   const [fromDate, setFromDate] = useState(() => {
-    const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10);
+    const d = new Date(); d.setFullYear(d.getFullYear() - 2); return d.toISOString().slice(0, 10);
   });
   const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedBt, setSelectedBt] = useState<string | null>(null);
@@ -203,6 +203,15 @@ export default function BacktestPage() {
   const { data: strategies = [] } = useQuery<Strategy[]>({
     queryKey: ["/api/strategies"],
   });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get("strategyId");
+    if (sid && strategies.length > 0) {
+      const found = strategies.find((s: Strategy) => s.id === sid);
+      if (found) setStrategyId(sid);
+    }
+  }, [strategies]);
 
   const { data: backtests = [], isLoading: listLoading } = useQuery<Backtest[]>({
     queryKey: ["/api/backtests"],

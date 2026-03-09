@@ -271,6 +271,56 @@ function generateSignals(type: string, candles: Candle[], params: Record<string,
       }) as Signal[];
     }
 
+    case "multi_trend": {
+      const e9  = ema(closes, params.ema1 ?? 9);
+      const e21 = ema(closes, params.ema2 ?? 21);
+      const e50 = ema(closes, params.ema3 ?? 50);
+      const rsiArr = rsi(closes, params.rsiPeriod ?? 14);
+      const atrArr = atr(candles, 14);
+      return candles.map((c, i) => {
+        if (i < 55 || !e9[i] || !e21[i] || !e50[i]) return 0;
+        const tripleUp   = e9[i]  > e21[i]  && e21[i]  > e50[i];
+        const tripleDown = e9[i]  < e21[i]  && e21[i]  < e50[i];
+        const prevUp     = e9[i-1] > e21[i-1] && e21[i-1] > e50[i-1];
+        const prevDown   = e9[i-1] < e21[i-1] && e21[i-1] < e50[i-1];
+        const rsiZone    = rsiArr[i];
+        const aboveE9    = c.close > e9[i];
+        const belowE9    = c.close < e9[i];
+        const bullCandle = c.close > c.open;
+        const bearCandle = c.close < c.open;
+        if (tripleUp && !prevUp && rsiZone > 50 && rsiZone < 75 && aboveE9 && bullCandle) return 1;
+        if (tripleDown && !prevDown && rsiZone < 50 && rsiZone > 25 && belowE9 && bearCandle) return -1;
+        if (!atrArr[i]) return 0;
+        const pullbackBuy  = tripleUp && prevUp && c.low < e21[i] && c.close > e21[i] && bullCandle && rsiZone < 60;
+        const pullbackSell = tripleDown && prevDown && c.high > e21[i] && c.close < e21[i] && bearCandle && rsiZone > 40;
+        if (pullbackBuy) return 1;
+        if (pullbackSell) return -1;
+        return 0;
+      }) as Signal[];
+    }
+
+    case "ema_pullback": {
+      const e21 = ema(closes, params.emaMid ?? 21);
+      const e50 = ema(closes, params.emaSlow ?? 50);
+      const e200 = ema(closes, params.emaLong ?? 200);
+      const rsiArr = rsi(closes, params.rsiPeriod ?? 14);
+      return candles.map((c, i) => {
+        if (i < 205 || !e21[i] || !e50[i] || !e200[i]) return 0;
+        const majorTrendUp   = e50[i] > e200[i];
+        const majorTrendDown = e50[i] < e200[i];
+        const prevC = candles[i - 1];
+        const priceTouchedE21Up   = prevC.low  <= e21[i - 1] && c.close > e21[i];
+        const priceTouchedE21Down = prevC.high >= e21[i - 1] && c.close < e21[i];
+        const bullCandle = c.close > c.open;
+        const bearCandle = c.close < c.open;
+        const rsiOk = rsiArr[i] > 40 && rsiArr[i] < 70;
+        const rsiBearOk = rsiArr[i] > 30 && rsiArr[i] < 60;
+        if (majorTrendUp && priceTouchedE21Up && bullCandle && rsiOk && c.close > e50[i]) return 1;
+        if (majorTrendDown && priceTouchedE21Down && bearCandle && rsiBearOk && c.close < e50[i]) return -1;
+        return 0;
+      }) as Signal[];
+    }
+
     default: {
       const f = ema(closes, 9);
       const s = ema(closes, 21);
@@ -429,4 +479,6 @@ export const DEFAULT_PARAMS: Record<string, Record<string, any>> = {
   options_scalper:   { fastPeriod: 5, slowPeriod: 13, slMultiplier: 1.0, rrRatio: 1.5 },
   gamma_scalper:     { slMultiplier: 1.0, rrRatio: 1.0 },
   ai_prediction:     { slMultiplier: 1.5, rrRatio: 2.0 },
+  multi_trend:       { ema1: 9, ema2: 21, ema3: 50, rsiPeriod: 14, slMultiplier: 1.0, rrRatio: 2.0 },
+  ema_pullback:      { emaMid: 21, emaSlow: 50, emaLong: 200, rsiPeriod: 14, slMultiplier: 1.2, rrRatio: 2.5 },
 };

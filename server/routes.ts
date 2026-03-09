@@ -215,6 +215,9 @@ export async function registerRoutes(
     let strats = await storage.getStrategies(user.id);
     if (strats.length === 0) {
       strats = await initDefaultStrategies(user.id);
+    } else {
+      await ensureNewStrategies(user.id, strats);
+      strats = await storage.getStrategies(user.id);
     }
     res.json(strats);
   });
@@ -735,23 +738,43 @@ export async function registerRoutes(
     };
   }
 
+  const ALL_DEFAULT_STRATEGIES = [
+    { name: "EMA Crossover", type: "ema_crossover", instrument: "NIFTY", description: "Trades Nifty futures when the 9-EMA crosses above or below the 21-EMA, filtering on volume confirmation." },
+    { name: "Opening Range Breakout", type: "orb", instrument: "NIFTY", description: "Captures momentum by trading breakouts above or below the first 15-minute high/low range." },
+    { name: "VWAP Reversion", type: "vwap_reversion", instrument: "BANKNIFTY", description: "Mean-reversion strategy that fades extreme deviations from intraday VWAP on BankNifty." },
+    { name: "Supertrend Trend Following", type: "supertrend", instrument: "NIFTY", description: "Follows the dominant trend using the Supertrend indicator with ATR-based stops." },
+    { name: "RSI Mean Reversion", type: "rsi_mean_reversion", instrument: "BANKNIFTY", description: "Detects RSI extremes (oversold/overbought) and fades the move back to the mean with volume confirmation." },
+    { name: "Bollinger Band Squeeze", type: "bollinger_bands", instrument: "NIFTY", description: "Trades volatility expansions after a period of consolidation detected via Bollinger Band width compression." },
+    { name: "OI Analysis", type: "oi_analysis", instrument: "BANKNIFTY", description: "Uses open interest changes at key strikes to identify support/resistance and directional bias." },
+    { name: "Options Scalper", type: "options_scalper", instrument: "NIFTY", description: "Scalps ATM option premiums using 1-minute momentum with delta hedging." },
+    { name: "Gamma Scalper", type: "gamma_scalper", instrument: "BANKNIFTY", description: "Profits from high gamma near expiry by dynamically hedging short option positions." },
+    { name: "AI Trend Prediction", type: "ai_prediction", instrument: "NIFTY", description: "Uses an ML model trained on price action, volume and derivatives data to predict short-term direction." },
+    {
+      name: "Multi-Trend Confluence ⭐",
+      type: "multi_trend",
+      instrument: "NIFTY",
+      description: "High win-rate strategy requiring all three EMAs (9/21/50) to be aligned in the same direction, confirmed by RSI zone and bullish/bearish candle body. Also catches EMA21 pullbacks in an established trend.",
+    },
+    {
+      name: "EMA Pullback Rider ⭐",
+      type: "ema_pullback",
+      instrument: "NIFTY",
+      description: "High win-rate swing strategy. Waits for price to pull back and touch the 21 EMA in an established 50/200 EMA trend, then enters on the bounce. Best on Daily charts with 2.5:1 reward-to-risk.",
+    },
+  ];
+
   async function initDefaultStrategies(userId: string) {
-    const defaults = [
-      { name: "EMA Crossover", type: "ema_crossover", instrument: "NIFTY", description: "Trades Nifty futures when the 9-EMA crosses above or below the 21-EMA, filtering on volume confirmation." },
-      { name: "Opening Range Breakout", type: "orb", instrument: "NIFTY", description: "Captures momentum by trading breakouts above or below the first 15-minute high/low range." },
-      { name: "VWAP Reversion", type: "vwap_reversion", instrument: "BANKNIFTY", description: "Mean-reversion strategy that fades extreme deviations from intraday VWAP on BankNifty." },
-      { name: "Supertrend Trend Following", type: "supertrend", instrument: "NIFTY", description: "Follows the dominant trend using the Supertrend indicator with ATR-based stops." },
-      { name: "RSI + Volume Divergence", type: "rsi_volume", instrument: "BANKNIFTY", description: "Detects divergence between price, RSI and volume to catch early reversals." },
-      { name: "Bollinger Band Squeeze", type: "bollinger", instrument: "NIFTY", description: "Trades volatility expansions after a period of consolidation detected via Bollinger Band width compression." },
-      { name: "OI Analysis", type: "oi_analysis", instrument: "BANKNIFTY", description: "Uses open interest changes at key strikes to identify support/resistance and directional bias." },
-      { name: "Options Scalper", type: "options_scalp", instrument: "NIFTY", description: "Scalps ATM option premiums using 1-minute momentum with delta hedging." },
-      { name: "Gamma Scalper", type: "gamma_scalp", instrument: "BANKNIFTY", description: "Profits from high gamma near expiry by dynamically hedging short option positions." },
-      { name: "AI Trend Prediction", type: "ai_prediction", instrument: "NIFTY", description: "Uses an ML model trained on price action, volume and derivatives data to predict short-term direction." },
-    ];
     const created = await Promise.all(
-      defaults.map(d => storage.createStrategy(userId, { ...d, parameters: {} }))
+      ALL_DEFAULT_STRATEGIES.map(d => storage.createStrategy(userId, { ...d, parameters: {} }))
     );
     return created;
+  }
+
+  async function ensureNewStrategies(userId: string, existing: any[]) {
+    const existingTypes = new Set(existing.map((s: any) => s.type));
+    const missing = ALL_DEFAULT_STRATEGIES.filter(d => !existingTypes.has(d.type));
+    if (missing.length === 0) return;
+    await Promise.all(missing.map(d => storage.createStrategy(userId, { ...d, parameters: {} })));
   }
 
   async function getActiveZerodhaConnection(userId: string) {
