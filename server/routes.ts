@@ -231,8 +231,11 @@ export async function registerRoutes(
 
   app.patch("/api/strategies/:id", requireAuth, async (req, res) => {
     const user = req.user as any;
-    const { isActive } = req.body;
-    const strategy = await storage.updateStrategy(req.params.id, user.id, { isActive: !!isActive });
+    const updates: Partial<any> = {};
+    if (req.body.isActive !== undefined) updates.isActive = !!req.body.isActive;
+    if (req.body.instrument !== undefined) updates.instrument = req.body.instrument;
+    if (req.body.name !== undefined) updates.name = req.body.name;
+    const strategy = await storage.updateStrategy(req.params.id, user.id, updates);
     if (!strategy) return res.status(404).json({ message: "Not found" });
     res.json(strategy);
   });

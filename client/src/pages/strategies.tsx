@@ -58,6 +58,18 @@ export default function StrategiesPage() {
     },
   });
 
+  const instrumentMutation = useMutation({
+    mutationFn: async ({ id, instrument }: { id: string; instrument: string }) => {
+      await apiRequest("PATCH", `/api/strategies/${id}`, { instrument });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/strategies"] });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   if (isLoading) {
     return (
       <div className="p-6 space-y-6">
@@ -73,6 +85,8 @@ export default function StrategiesPage() {
 
   const highWinRate = strategies.filter(s => HIGH_WIN_RATE_TYPES.has(s.type));
   const standard = strategies.filter(s => !HIGH_WIN_RATE_TYPES.has(s.type));
+
+  const INSTRUMENTS = ["NIFTY", "BANKNIFTY"];
 
   const StrategyCard = ({ strategy }: { strategy: Strategy }) => {
     const Icon = strategyIcons[strategy.type] || TrendingUp;
@@ -138,7 +152,26 @@ export default function StrategiesPage() {
 
           <div className="mt-3 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
-              <Badge variant="outline" className="text-xs">{strategy.instrument}</Badge>
+              <div className="flex items-center rounded-md border border-border overflow-hidden text-xs" data-testid={`toggle-instrument-${strategy.id}`}>
+                {INSTRUMENTS.map(inst => (
+                  <button
+                    key={inst}
+                    onClick={() => {
+                      if (strategy.instrument !== inst) {
+                        instrumentMutation.mutate({ id: strategy.id, instrument: inst });
+                      }
+                    }}
+                    className={`px-2 py-0.5 transition-colors font-medium ${
+                      strategy.instrument === inst
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-muted"
+                    }`}
+                    data-testid={`button-instrument-${inst.toLowerCase()}-${strategy.id}`}
+                  >
+                    {inst}
+                  </button>
+                ))}
+              </div>
               <Badge variant={strategy.isActive ? "default" : "secondary"} className="text-xs">
                 {strategy.isActive ? "Running" : "Stopped"}
               </Badge>
