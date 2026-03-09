@@ -90,6 +90,42 @@ export const marketData = pgTable("market_data", {
   uniqCandle: uniqueIndex("market_data_uniq_idx").on(table.userId, table.symbol, table.interval, table.timestamp),
 }));
 
+export const backtests = pgTable("backtests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  strategyId: varchar("strategy_id").notNull(),
+  strategyName: text("strategy_name").notNull(),
+  strategyType: text("strategy_type").notNull(),
+  symbol: text("symbol").notNull(),
+  interval: text("interval").notNull(),
+  fromDate: timestamp("from_date").notNull(),
+  toDate: timestamp("to_date").notNull(),
+  parameters: jsonb("parameters").$type<Record<string, any>>().default({}),
+  status: text("status").notNull().default("pending"),
+  totalReturn: real("total_return").default(0),
+  totalPnl: real("total_pnl").default(0),
+  winRate: real("win_rate").default(0),
+  totalTrades: integer("total_trades").default(0),
+  maxDrawdown: real("max_drawdown").default(0),
+  sharpeRatio: real("sharpe_ratio").default(0),
+  profitFactor: real("profit_factor").default(0),
+  trades: jsonb("trades").$type<any[]>().default([]),
+  equityCurve: jsonb("equity_curve").$type<any[]>().default([]),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertBacktestSchema = createInsertSchema(backtests).pick({
+  strategyId: true,
+  symbol: true,
+  interval: true,
+  fromDate: true,
+  toDate: true,
+  parameters: true,
+});
+
+export type Backtest = typeof backtests.$inferSelect;
+export type InsertBacktest = z.infer<typeof insertBacktestSchema>;
+
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,

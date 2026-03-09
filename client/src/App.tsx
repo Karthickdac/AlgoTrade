@@ -17,6 +17,7 @@ import RiskPage from "@/pages/risk";
 import AlertsPage from "@/pages/alerts";
 import PlansPage from "@/pages/plans";
 import MarketPage from "@/pages/market";
+import BacktestPage from "@/pages/backtest";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function Router() {
@@ -30,6 +31,7 @@ function Router() {
       <Route path="/alerts" component={AlertsPage} />
       <Route path="/plans" component={PlansPage} />
       <Route path="/market" component={MarketPage} />
+      <Route path="/backtest" component={BacktestPage} />
       <Route component={NotFound} />
     </Switch>
   );

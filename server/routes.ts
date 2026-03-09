@@ -8,6 +8,7 @@ import { z } from "zod";
 import * as zerodha from "./zerodha";
 import { TRACKED_INSTRUMENTS } from "./zerodha";
 import * as nse from "./nse";
+import { runBacktest, DEFAULT_PARAMS, type Candle } from "./backtest";
 
 let schedulerStarted = false;
 
@@ -237,6 +238,96 @@ export async function registerRoutes(
     const user = req.user as any;
     await storage.deleteStrategy(req.params.id, user.id);
     res.json({ message: "Deleted" });
+  });
+
+  app.get("/api/backtests", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const list = await storage.getBacktests(user.id);
+    res.json(list);
+  });
+
+  app.get("/api/backtests/:id", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const bt = await storage.getBacktest(req.params.id, user.id);
+    if (!bt) return res.status(404).json({ message: "Not found" });
+    res.json(bt);
+  });
+
+  app.delete("/api/backtests/:id", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    await storage.deleteBacktest(req.params.id, user.id);
+    res.json({ message: "Deleted" });
+  });
+
+  app.post("/api/backtests", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const { strategyId, symbol, interval, fromDate, toDate, parameters } = req.body;
+
+    if (!strategyId || !symbol || !interval || !fromDate || !toDate) {
+      return res.status(400).json({ message: "Missing required fields" });
+    }
+
+    const strategy = await storage.getStrategy(strategyId);
+    if (!strategy || strategy.userId !== user.id) {
+      return res.status(404).json({ message: "Strategy not found" });
+    }
+
+    const from = new Date(fromDate);
+    const to = new Date(toDate);
+    const mergedParams = { ...DEFAULT_PARAMS[strategy.type] ?? {}, ...(parameters ?? {}) };
+
+    const bt = await storage.createBacktest(user.id, {
+      strategyId,
+      strategyName: strategy.name,
+      strategyType: strategy.type,
+      symbol,
+      interval,
+      fromDate: from,
+      toDate: to,
+      parameters: mergedParams,
+      status: "running",
+      totalReturn: 0, totalPnl: 0, winRate: 0, totalTrades: 0,
+      maxDrawdown: 0, sharpeRatio: 0, profitFactor: 0,
+      trades: [], equityCurve: [],
+    });
+
+    try {
+      let candles: Candle[] = [];
+      const stored = await storage.getMarketCandles(user.id, symbol, interval, from, to);
+      if (stored.length >= 30) {
+        candles = stored.map(c => ({
+          timestamp: new Date(c.timestamp),
+          open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume ?? 0,
+        }));
+      } else {
+        const fetched = await nse.getNseCandles(symbol, interval);
+        const filtered = fetched.filter(c => c.timestamp >= from && c.timestamp <= to);
+        if (filtered.length === 0 && fetched.length > 0) {
+          candles = fetched.map(c => ({
+            timestamp: c.timestamp, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume,
+          }));
+        } else {
+          candles = filtered.map(c => ({
+            timestamp: c.timestamp, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume,
+          }));
+        }
+      }
+
+      const result = runBacktest(candles, strategy.type, symbol, mergedParams);
+      const updated = await storage.updateBacktest(bt.id, user.id, {
+        status: "completed",
+        ...result,
+      });
+      await storage.updateStrategy(strategy.id, user.id, {
+        winRate: result.winRate,
+        totalPnl: result.totalPnl,
+        totalTrades: result.totalTrades,
+      });
+      res.json(updated);
+    } catch (err: any) {
+      await storage.updateBacktest(bt.id, user.id, { status: "failed" });
+      res.status(500).json({ message: err.message });
+    }
   });
 
   app.get("/api/trades", requireAuth, async (req, res) => {

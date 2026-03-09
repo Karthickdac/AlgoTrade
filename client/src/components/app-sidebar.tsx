@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, TrendingUp, Plug, ShieldCheck, History,
-  Bell, CreditCard, LogOut, Sun, Moon, Bot, BarChart2,
+  Bell, CreditCard, LogOut, Sun, Moon, Bot, BarChart2, FlaskConical,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -17,6 +17,7 @@ const mainItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
   { title: "Market Data", url: "/market", icon: BarChart2 },
   { title: "Strategies", url: "/strategies", icon: TrendingUp },
+  { title: "Backtesting", url: "/backtest", icon: FlaskConical },
   { title: "Brokers", url: "/brokers", icon: Plug },
   { title: "Trade History", url: "/trades", icon: History },
   { title: "Risk Management", url: "/risk", icon: ShieldCheck },

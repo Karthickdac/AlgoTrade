@@ -1,13 +1,13 @@
 import { eq, desc, and, gte, lt } from "drizzle-orm";
 import { db } from "./db";
 import {
-  users, brokerConnections, strategies, trades, riskSettings, alerts, marketData,
+  users, brokerConnections, strategies, trades, riskSettings, alerts, marketData, backtests,
   type User, type InsertUser,
   type BrokerConnection, type InsertBroker,
   type Strategy, type InsertStrategy,
   type Trade, type InsertTrade,
   type RiskSettings, type InsertRiskSettings,
-  type Alert, type MarketData,
+  type Alert, type MarketData, type Backtest,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -43,6 +43,12 @@ export interface IStorage {
   getMarketCandles(userId: string, symbol: string, interval: string, from?: Date, to?: Date): Promise<MarketData[]>;
   getLatestQuotes(userId: string): Promise<MarketData[]>;
   pruneMarketData(userId: string, olderThan: Date): Promise<void>;
+
+  createBacktest(userId: string, data: Omit<Backtest, "id" | "userId" | "createdAt">): Promise<Backtest>;
+  updateBacktest(id: string, userId: string, data: Partial<Backtest>): Promise<Backtest | undefined>;
+  getBacktests(userId: string): Promise<Backtest[]>;
+  getBacktest(id: string, userId: string): Promise<Backtest | undefined>;
+  deleteBacktest(id: string, userId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -201,6 +207,34 @@ export class DatabaseStorage implements IStorage {
     await db.delete(marketData).where(
       and(eq(marketData.userId, userId), lt(marketData.fetchedAt, olderThan))
     );
+  }
+
+  async createBacktest(userId: string, data: Omit<Backtest, "id" | "userId" | "createdAt">): Promise<Backtest> {
+    const [bt] = await db.insert(backtests).values({ ...data, userId }).returning();
+    return bt;
+  }
+
+  async updateBacktest(id: string, userId: string, data: Partial<Backtest>): Promise<Backtest | undefined> {
+    const [bt] = await db.update(backtests).set(data)
+      .where(and(eq(backtests.id, id), eq(backtests.userId, userId))).returning();
+    return bt;
+  }
+
+  async getBacktests(userId: string): Promise<Backtest[]> {
+    return db.select().from(backtests)
+      .where(eq(backtests.userId, userId))
+      .orderBy(desc(backtests.createdAt))
+      .limit(50);
+  }
+
+  async getBacktest(id: string, userId: string): Promise<Backtest | undefined> {
+    const [bt] = await db.select().from(backtests)
+      .where(and(eq(backtests.id, id), eq(backtests.userId, userId)));
+    return bt;
+  }
+
+  async deleteBacktest(id: string, userId: string): Promise<void> {
+    await db.delete(backtests).where(and(eq(backtests.id, id), eq(backtests.userId, userId)));
   }
 }
 
