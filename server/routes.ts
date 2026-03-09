@@ -1,14 +1,30 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import { createHash, randomBytes } from "crypto";
 import { storage } from "./storage";
 import { setupAuth, requireAuth } from "./auth";
 import { insertBrokerSchema, insertRiskSettingsSchema } from "@shared/schema";
+import { z } from "zod";
+import * as zerodha from "./zerodha";
+
+const zerodhaOrderSchema = z.object({
+  tradingsymbol: z.string().min(1).max(100),
+  exchange: z.enum(["NSE", "BSE", "NFO", "CDS", "BFO", "MCX"]),
+  transaction_type: z.enum(["BUY", "SELL"]),
+  order_type: z.enum(["MARKET", "LIMIT", "SL", "SL-M"]),
+  quantity: z.number().int().positive().max(10000),
+  product: z.enum(["CNC", "MIS", "NRML"]),
+  price: z.number().nonnegative().optional(),
+  trigger_price: z.number().nonnegative().optional(),
+  validity: z.enum(["DAY", "IOC"]).optional(),
+});
 
 function sanitizeBroker(conn: any) {
   return {
     ...conn,
     apiKey: "***" + conn.apiKey.slice(-4),
     apiSecret: "***" + conn.apiSecret.slice(-4),
+    accessToken: conn.accessToken ? "active" : null,
   };
 }
 
@@ -44,6 +60,152 @@ export async function registerRoutes(
     const user = req.user as any;
     await storage.deleteBrokerConnection(req.params.id, user.id);
     res.json({ message: "Deleted" });
+  });
+
+  app.get("/api/brokers/:id/login-url", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await storage.getBrokerConnectionRaw(req.params.id, user.id);
+    if (!conn) return res.status(404).json({ message: "Not found" });
+    if (conn.broker !== "zerodha") return res.status(400).json({ message: "Only Zerodha supports OAuth login" });
+
+    const stateNonce = randomBytes(16).toString("hex");
+    const statePayload = `${conn.id}:${stateNonce}`;
+    (req.session as any).zerodhaOAuthState = statePayload;
+
+    const protocol = req.headers["x-forwarded-proto"] || req.protocol;
+    const host = req.headers["x-forwarded-host"] || req.headers.host;
+    const redirectUrl = `${protocol}://${host}/api/brokers/zerodha/callback`;
+    const loginUrl = zerodha.getLoginUrl(conn.apiKey, redirectUrl);
+    res.json({ loginUrl, brokerId: conn.id });
+  });
+
+  app.get("/api/brokers/zerodha/callback", async (req, res) => {
+    const { request_token, status } = req.query;
+    if (status !== "success" || !request_token) {
+      return res.redirect("/brokers?broker_error=login_failed");
+    }
+
+    if (!req.isAuthenticated()) {
+      return res.redirect("/brokers?broker_error=not_authenticated");
+    }
+
+    const savedState = (req.session as any).zerodhaOAuthState;
+    if (!savedState) {
+      return res.redirect("/brokers?broker_error=invalid_state");
+    }
+    delete (req.session as any).zerodhaOAuthState;
+
+    const brokerId = savedState.split(":")[0];
+    const user = req.user as any;
+    const rawConn = await storage.getBrokerConnectionRaw(brokerId, user.id);
+    if (!rawConn) {
+      return res.redirect("/brokers?broker_error=no_broker");
+    }
+
+    try {
+      const { accessToken } = await zerodha.generateAccessToken(
+        rawConn.apiKey,
+        rawConn.apiSecret,
+        request_token as string
+      );
+      await storage.updateBrokerConnection(rawConn.id, user.id, {
+        accessToken,
+        isActive: true,
+        lastConnected: new Date(),
+      });
+      return res.redirect("/brokers?connected=true");
+    } catch (err: any) {
+      console.error("Zerodha token exchange error:", err.message);
+      return res.redirect(`/brokers?broker_error=${encodeURIComponent(err.message)}`);
+    }
+  });
+
+  app.get("/api/zerodha/margins", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
+    try {
+      const data = await zerodha.getMargins(conn.apiKey, conn.accessToken!);
+      res.json(data);
+    } catch (err: any) {
+      handleZerodhaError(err, res);
+    }
+  });
+
+  app.get("/api/zerodha/positions", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
+    try {
+      const data = await zerodha.getPositions(conn.apiKey, conn.accessToken!);
+      res.json(data);
+    } catch (err: any) {
+      handleZerodhaError(err, res);
+    }
+  });
+
+  app.get("/api/zerodha/orders", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
+    try {
+      const data = await zerodha.getOrders(conn.apiKey, conn.accessToken!);
+      res.json(data);
+    } catch (err: any) {
+      handleZerodhaError(err, res);
+    }
+  });
+
+  app.get("/api/zerodha/holdings", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
+    try {
+      const data = await zerodha.getHoldings(conn.apiKey, conn.accessToken!);
+      res.json(data);
+    } catch (err: any) {
+      handleZerodhaError(err, res);
+    }
+  });
+
+  app.get("/api/zerodha/profile", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
+    try {
+      const data = await zerodha.getProfile(conn.apiKey, conn.accessToken!);
+      res.json(data);
+    } catch (err: any) {
+      handleZerodhaError(err, res);
+    }
+  });
+
+  app.post("/api/zerodha/orders", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const parsed = zerodhaOrderSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid order data", errors: parsed.error.flatten().fieldErrors });
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
+    try {
+      const data = await zerodha.placeOrder(conn.apiKey, conn.accessToken!, parsed.data);
+      await storage.createAlert(user.id, "trade", `Order placed: ${parsed.data.transaction_type} ${parsed.data.quantity} ${parsed.data.tradingsymbol}`);
+      res.json(data);
+    } catch (err: any) {
+      handleZerodhaError(err, res);
+    }
+  });
+
+  app.delete("/api/zerodha/orders/:orderId", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
+    try {
+      const data = await zerodha.cancelOrder(conn.apiKey, conn.accessToken!, req.params.orderId);
+      await storage.createAlert(user.id, "trade", `Order cancelled: ${req.params.orderId}`);
+      res.json(data);
+    } catch (err: any) {
+      handleZerodhaError(err, res);
+    }
   });
 
   app.get("/api/strategies", requireAuth, async (req, res) => {
@@ -122,31 +284,96 @@ export async function registerRoutes(
 
   app.get("/api/dashboard/stats", requireAuth, async (req, res) => {
     const user = req.user as any;
-    const tradesList = await storage.getTrades(user.id);
     const strats = await storage.getStrategies(user.id);
-
-    const totalPnl = tradesList.reduce((sum, t) => sum + (t.pnl || 0), 0);
-    const openTrades = tradesList.filter(t => t.status === "open").length;
-    const closedTrades = tradesList.filter(t => t.status === "closed");
-    const winningTrades = closedTrades.filter(t => (t.pnl || 0) > 0).length;
-    const winRate = closedTrades.length > 0 ? (winningTrades / closedTrades.length) * 100 : 0;
     const activeStrategies = strats.filter(s => s.isActive).length;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayTrades = tradesList.filter(t => new Date(t.entryTime) >= today);
-    const todayPnl = todayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) {
+      const tradesList = await storage.getTrades(user.id);
+      const totalPnl = tradesList.reduce((sum, t) => sum + (t.pnl || 0), 0);
+      const openTrades = tradesList.filter(t => t.status === "open").length;
+      const closedTrades = tradesList.filter(t => t.status === "closed");
+      const wins = closedTrades.filter(t => (t.pnl || 0) > 0).length;
+      const winRate = closedTrades.length > 0 ? (wins / closedTrades.length) * 100 : 0;
 
-    res.json({
-      totalPnl,
-      todayPnl,
-      totalTrades: tradesList.length,
-      openTrades,
-      winRate: Math.round(winRate * 10) / 10,
-      activeStrategies,
-      totalStrategies: strats.length,
-    });
+      return res.json({
+        totalPnl,
+        todayPnl: 0,
+        totalTrades: tradesList.length,
+        openTrades,
+        winRate: Math.round(winRate * 10) / 10,
+        activeStrategies,
+        totalStrategies: strats.length,
+        brokerConnected: false,
+        margins: null,
+      });
+    }
+
+    try {
+      const [margins, positions, orders] = await Promise.all([
+        zerodha.getMargins(conn.apiKey, conn.accessToken!),
+        zerodha.getPositions(conn.apiKey, conn.accessToken!),
+        zerodha.getOrders(conn.apiKey, conn.accessToken!),
+      ]);
+
+      const netPositions = positions?.net || [];
+      const dayPositions = positions?.day || [];
+      const todayPnl = netPositions.reduce((sum: number, p: any) => sum + (p.pnl || 0), 0);
+      const openPositionCount = netPositions.filter((p: any) => p.quantity !== 0).length;
+
+      const completedOrders = (orders || []).filter((o: any) => o.status === "COMPLETE");
+      const totalTrades = completedOrders.length;
+
+      const equityMargin = margins?.equity || {};
+      const availableBalance = equityMargin?.available?.live_balance || equityMargin?.net || 0;
+
+      res.json({
+        totalPnl: todayPnl,
+        todayPnl,
+        totalTrades,
+        openTrades: openPositionCount,
+        winRate: 0,
+        activeStrategies,
+        totalStrategies: strats.length,
+        brokerConnected: true,
+        margins: {
+          availableBalance,
+          usedMargin: equityMargin?.utilised?.debits || 0,
+          totalBalance: availableBalance + (equityMargin?.utilised?.debits || 0),
+        },
+      });
+    } catch (err: any) {
+      console.error("Zerodha stats error:", err.message);
+      res.json({
+        totalPnl: 0,
+        todayPnl: 0,
+        totalTrades: 0,
+        openTrades: 0,
+        winRate: 0,
+        activeStrategies,
+        totalStrategies: strats.length,
+        brokerConnected: true,
+        brokerError: err.message,
+        margins: null,
+      });
+    }
   });
+
+  async function getActiveZerodhaConnection(userId: string) {
+    const connections = await storage.getBrokerConnections(userId);
+    const conn = connections.find(c => c.broker === "zerodha" && c.isActive && c.accessToken);
+    if (!conn) return null;
+    return { ...conn, apiKey: conn.apiKey, accessToken: conn.accessToken };
+  }
+
+  function handleZerodhaError(err: any, res: any) {
+    console.error("Zerodha API error:", err.message);
+    if (err.message?.includes("Token") || err.message?.includes("session")) {
+      res.status(401).json({ message: "Zerodha session expired. Please login again.", code: "SESSION_EXPIRED" });
+    } else {
+      res.status(500).json({ message: err.message || "Zerodha API error" });
+    }
+  }
 
   return httpServer;
 }

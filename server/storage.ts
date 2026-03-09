@@ -16,6 +16,7 @@ export interface IStorage {
   createUser(user: InsertUser): Promise<User>;
 
   getBrokerConnections(userId: string): Promise<BrokerConnection[]>;
+  getBrokerConnectionRaw(id: string, userId: string): Promise<BrokerConnection | undefined>;
   createBrokerConnection(userId: string, broker: InsertBroker): Promise<BrokerConnection>;
   updateBrokerConnection(id: string, userId: string, data: Partial<BrokerConnection>): Promise<BrokerConnection | undefined>;
   deleteBrokerConnection(id: string, userId: string): Promise<void>;
@@ -56,6 +57,12 @@ export class DatabaseStorage implements IStorage {
 
   async getBrokerConnections(userId: string): Promise<BrokerConnection[]> {
     return db.select().from(brokerConnections).where(eq(brokerConnections.userId, userId));
+  }
+
+  async getBrokerConnectionRaw(id: string, userId: string): Promise<BrokerConnection | undefined> {
+    const [conn] = await db.select().from(brokerConnections)
+      .where(and(eq(brokerConnections.id, id), eq(brokerConnections.userId, userId)));
+    return conn;
   }
 
   async createBrokerConnection(userId: string, broker: InsertBroker): Promise<BrokerConnection> {

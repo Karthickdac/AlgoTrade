@@ -1,41 +1,62 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Trash2, Plug, CheckCircle2, XCircle } from "lucide-react";
+import { Plus, Trash2, Plug, CheckCircle2, XCircle, ExternalLink, RefreshCw, Wallet, IndianRupee } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useLocation } from "wouter";
 import type { BrokerConnection } from "@shared/schema";
-
-const BROKERS = [
-  { value: "zerodha", label: "Zerodha Kite", description: "India's largest discount broker" },
-  { value: "upstox", label: "Upstox", description: "Fast and reliable trading platform" },
-  { value: "angelone", label: "Angel One SmartAPI", description: "Full-featured broker with SmartAPI" },
-];
 
 export default function BrokersPage() {
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ broker: "", apiKey: "", apiSecret: "" });
+  const [form, setForm] = useState({ apiKey: "", apiSecret: "" });
   const { toast } = useToast();
+  const [location] = useLocation();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("connected") === "true") {
+      toast({ title: "Zerodha connected", description: "Your Zerodha account has been linked successfully." });
+      queryClient.invalidateQueries({ queryKey: ["/api/brokers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      window.history.replaceState({}, "", "/brokers");
+    }
+    const error = params.get("broker_error");
+    if (error) {
+      toast({ title: "Connection failed", description: decodeURIComponent(error), variant: "destructive" });
+      window.history.replaceState({}, "", "/brokers");
+    }
+  }, []);
 
   const { data: connections = [], isLoading } = useQuery<BrokerConnection[]>({
     queryKey: ["/api/brokers"],
   });
 
+  const { data: margins } = useQuery<any>({
+    queryKey: ["/api/zerodha/margins"],
+    enabled: connections.some(c => c.broker === "zerodha" && c.isActive && (c as any).accessToken === "active"),
+  });
+
+  const { data: profile } = useQuery<any>({
+    queryKey: ["/api/zerodha/profile"],
+    enabled: connections.some(c => c.broker === "zerodha" && c.isActive && (c as any).accessToken === "active"),
+  });
+
   const createMutation = useMutation({
     mutationFn: async (data: { broker: string; apiKey: string; apiSecret: string }) => {
-      await apiRequest("POST", "/api/brokers", data);
+      const res = await apiRequest("POST", "/api/brokers", data);
+      return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (newConn) => {
       queryClient.invalidateQueries({ queryKey: ["/api/brokers"] });
       setOpen(false);
-      setForm({ broker: "", apiKey: "", apiSecret: "" });
-      toast({ title: "Broker connected", description: "Your broker API has been linked." });
+      setForm({ apiKey: "", apiSecret: "" });
+      toast({ title: "Broker saved", description: "Now login to Zerodha to activate." });
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -52,14 +73,22 @@ export default function BrokersPage() {
     },
   });
 
-  const toggleMutation = useMutation({
-    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
-      await apiRequest("PATCH", `/api/brokers/${id}`, { isActive });
+  const loginMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("GET", `/api/brokers/${id}/login-url`);
+      return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/brokers"] });
+    onSuccess: (data: { loginUrl: string }) => {
+      window.location.href = data.loginUrl;
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
+
+  const equityMargin = margins?.equity;
+  const availableBalance = equityMargin?.available?.live_balance || equityMargin?.net || 0;
+  const usedMargin = equityMargin?.utilised?.debits || 0;
 
   if (isLoading) {
     return (
@@ -74,149 +103,204 @@ export default function BrokersPage() {
     );
   }
 
+  const zerodhaConn = connections.find(c => c.broker === "zerodha");
+  const isConnected = zerodhaConn && zerodhaConn.isActive && (zerodhaConn as any).accessToken === "active";
+
   return (
     <div className="p-6 space-y-6 overflow-auto h-full">
       <div className="flex items-center justify-between gap-1">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-brokers-title">Broker Connections</h1>
-          <p className="text-sm text-muted-foreground">Connect your broker accounts for automated trading</p>
+          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-brokers-title">Zerodha Broker</h1>
+          <p className="text-sm text-muted-foreground">Connect your Zerodha Kite account for live trading</p>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button data-testid="button-add-broker">
-              <Plus className="w-4 h-4 mr-2" />
-              Add Broker
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Connect Broker</DialogTitle>
-              <DialogDescription>Enter your broker API credentials to enable automated trading.</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 mt-2">
-              <Select value={form.broker} onValueChange={(v) => setForm(p => ({ ...p, broker: v }))}>
-                <SelectTrigger data-testid="select-broker">
-                  <SelectValue placeholder="Select broker" />
-                </SelectTrigger>
-                <SelectContent>
-                  {BROKERS.map(b => (
-                    <SelectItem key={b.value} value={b.value}>{b.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                placeholder="API Key"
-                value={form.apiKey}
-                onChange={e => setForm(p => ({ ...p, apiKey: e.target.value }))}
-                data-testid="input-api-key"
-              />
-              <Input
-                type="password"
-                placeholder="API Secret"
-                value={form.apiSecret}
-                onChange={e => setForm(p => ({ ...p, apiSecret: e.target.value }))}
-                data-testid="input-api-secret"
-              />
-              <Button
-                className="w-full"
-                onClick={() => createMutation.mutate(form)}
-                disabled={!form.broker || !form.apiKey || !form.apiSecret || createMutation.isPending}
-                data-testid="button-connect-broker"
-              >
-                {createMutation.isPending ? "Connecting..." : "Connect Broker"}
+        {!zerodhaConn && (
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button data-testid="button-add-broker">
+                <Plus className="w-4 h-4 mr-2" />
+                Connect Zerodha
               </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Connect Zerodha Kite</DialogTitle>
+                <DialogDescription>
+                  Enter your Kite Connect API credentials. Get them from&nbsp;
+                  <a href="https://developers.kite.trade" target="_blank" rel="noreferrer" className="text-primary underline">developers.kite.trade</a>
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 mt-2">
+                <Input
+                  placeholder="API Key"
+                  value={form.apiKey}
+                  onChange={e => setForm(p => ({ ...p, apiKey: e.target.value }))}
+                  data-testid="input-api-key"
+                />
+                <Input
+                  type="password"
+                  placeholder="API Secret"
+                  value={form.apiSecret}
+                  onChange={e => setForm(p => ({ ...p, apiSecret: e.target.value }))}
+                  data-testid="input-api-secret"
+                />
+                <Button
+                  className="w-full"
+                  onClick={() => createMutation.mutate({ broker: "zerodha", apiKey: form.apiKey, apiSecret: form.apiSecret })}
+                  disabled={!form.apiKey || !form.apiSecret || createMutation.isPending}
+                  data-testid="button-connect-broker"
+                >
+                  {createMutation.isPending ? "Saving..." : "Save API Credentials"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
-      {connections.length === 0 ? (
+      {!zerodhaConn ? (
         <Card>
           <CardContent className="p-12 text-center">
             <Plug className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-1">No brokers connected</h3>
-            <p className="text-sm text-muted-foreground mb-4">Connect a broker to start automated trading</p>
+            <h3 className="text-lg font-semibold mb-1" data-testid="text-no-broker">No broker connected</h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Connect your Zerodha Kite account to start live trading
+            </p>
             <Button onClick={() => setOpen(true)} data-testid="button-add-broker-empty">
               <Plus className="w-4 h-4 mr-2" />
-              Connect Broker
+              Connect Zerodha
             </Button>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {connections.map((conn) => {
-            const brokerInfo = BROKERS.find(b => b.value === conn.broker);
-            return (
-              <Card key={conn.id} className="hover-elevate" data-testid={`card-broker-${conn.id}`}>
+        <div className="space-y-4">
+          <Card className="hover-elevate" data-testid={`card-broker-${zerodhaConn.id}`}>
+            <CardContent className="p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <div className={`flex items-center justify-center w-10 h-10 rounded-lg ${isConnected ? "bg-emerald-500/10" : "bg-muted"}`}>
+                    <Plug className={`w-5 h-5 ${isConnected ? "text-emerald-500" : "text-muted-foreground"}`} />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-sm">Zerodha Kite</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {profile ? `${profile.user_name || profile.user_id} (${profile.user_id})` : "Kite Connect API"}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={() => deleteMutation.mutate(zerodhaConn.id)}
+                  data-testid={`button-delete-broker-${zerodhaConn.id}`}
+                >
+                  <Trash2 className="w-4 h-4 text-muted-foreground" />
+                </Button>
+              </div>
+
+              <div className="mt-4 space-y-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs text-muted-foreground">Status</span>
+                  <div className="flex items-center gap-1">
+                    {isConnected ? (
+                      <><CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /><span className="text-xs text-emerald-500">Session Active</span></>
+                    ) : (
+                      <><XCircle className="w-3.5 h-3.5 text-amber-500" /><span className="text-xs text-amber-500">Login Required</span></>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs text-muted-foreground">API Key</span>
+                  <span className="text-xs font-mono">{zerodhaConn.apiKey}</span>
+                </div>
+                {(zerodhaConn as any).lastConnected && (
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs text-muted-foreground">Last Connected</span>
+                    <span className="text-xs">{new Date((zerodhaConn as any).lastConnected).toLocaleString()}</span>
+                  </div>
+                )}
+              </div>
+
+              {!isConnected ? (
+                <Button
+                  className="w-full mt-4"
+                  onClick={() => loginMutation.mutate(zerodhaConn.id)}
+                  disabled={loginMutation.isPending}
+                  data-testid="button-login-zerodha"
+                >
+                  <ExternalLink className="w-4 h-4 mr-2" />
+                  {loginMutation.isPending ? "Redirecting..." : "Login to Zerodha"}
+                </Button>
+              ) : (
+                <Button
+                  className="w-full mt-4"
+                  variant="secondary"
+                  onClick={() => loginMutation.mutate(zerodhaConn.id)}
+                  data-testid="button-refresh-session"
+                >
+                  <RefreshCw className="w-4 h-4 mr-2" />
+                  Refresh Session
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          {isConnected && equityMargin && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card className="hover-elevate">
                 <CardContent className="p-5">
-                  <div className="flex items-start justify-between gap-1">
-                    <div className="flex items-center gap-3">
-                      <div className={`flex items-center justify-center w-10 h-10 rounded-lg ${conn.isActive ? "bg-emerald-500/10" : "bg-muted"}`}>
-                        <Plug className={`w-5 h-5 ${conn.isActive ? "text-emerald-500" : "text-muted-foreground"}`} />
-                      </div>
-                      <div>
-                        <h3 className="font-semibold text-sm">{brokerInfo?.label || conn.broker}</h3>
-                        <p className="text-xs text-muted-foreground">{brokerInfo?.description}</p>
-                      </div>
-                    </div>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => deleteMutation.mutate(conn.id)}
-                      data-testid={`button-delete-broker-${conn.id}`}
-                    >
-                      <Trash2 className="w-4 h-4 text-muted-foreground" />
-                    </Button>
+                  <div className="flex items-center gap-2 mb-2">
+                    <Wallet className="w-4 h-4 text-primary" />
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Available Balance</p>
                   </div>
-
-                  <div className="mt-4 space-y-2">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs text-muted-foreground">Status</span>
-                      <div className="flex items-center gap-1">
-                        {conn.isActive ? (
-                          <><CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /><span className="text-xs text-emerald-500">Connected</span></>
-                        ) : (
-                          <><XCircle className="w-3.5 h-3.5 text-muted-foreground" /><span className="text-xs text-muted-foreground">Disconnected</span></>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs text-muted-foreground">API Key</span>
-                      <span className="text-xs font-mono">{conn.apiKey}</span>
-                    </div>
-                  </div>
-
-                  <Button
-                    className="w-full mt-4"
-                    variant={conn.isActive ? "secondary" : "default"}
-                    size="sm"
-                    onClick={() => toggleMutation.mutate({ id: conn.id, isActive: !conn.isActive })}
-                    data-testid={`button-toggle-broker-${conn.id}`}
-                  >
-                    {conn.isActive ? "Disconnect" : "Activate"}
-                  </Button>
+                  <p className="text-2xl font-bold tabular-nums" data-testid="text-available-balance">
+                    <IndianRupee className="w-5 h-5 inline -mt-0.5" />
+                    {availableBalance.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                  </p>
                 </CardContent>
               </Card>
-            );
-          })}
+              <Card className="hover-elevate">
+                <CardContent className="p-5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Used Margin</p>
+                  <p className="text-2xl font-bold tabular-nums" data-testid="text-used-margin">
+                    <IndianRupee className="w-5 h-5 inline -mt-0.5" />
+                    {usedMargin.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                  </p>
+                </CardContent>
+              </Card>
+              <Card className="hover-elevate">
+                <CardContent className="p-5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Opening Balance</p>
+                  <p className="text-2xl font-bold tabular-nums" data-testid="text-opening-balance">
+                    <IndianRupee className="w-5 h-5 inline -mt-0.5" />
+                    {(equityMargin?.available?.opening_balance || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </div>
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Supported Brokers</CardTitle>
-          <CardDescription>These brokers are supported for automated order execution</CardDescription>
+          <CardTitle className="text-base">How it works</CardTitle>
+          <CardDescription>Steps to connect your Zerodha account</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {BROKERS.map(b => (
-              <div key={b.value} className="flex items-center gap-3 p-3 rounded-md bg-muted/50">
-                <div className="flex items-center justify-center w-8 h-8 rounded-md bg-primary/10">
-                  <Plug className="w-4 h-4 text-primary" />
+          <div className="space-y-3">
+            {[
+              { step: "1", title: "Get API credentials", desc: "Create a Kite Connect app at developers.kite.trade and get your API key and secret" },
+              { step: "2", title: "Save credentials", desc: "Enter your API key and secret in the form above" },
+              { step: "3", title: "Login to Zerodha", desc: "Click 'Login to Zerodha' to authenticate via Kite Connect OAuth" },
+              { step: "4", title: "Start trading", desc: "Once connected, your positions, orders, and margins will sync automatically" },
+            ].map(s => (
+              <div key={s.step} className="flex items-start gap-3">
+                <div className="flex items-center justify-center w-7 h-7 rounded-md bg-primary/10 text-primary text-xs font-bold shrink-0">
+                  {s.step}
                 </div>
                 <div>
-                  <p className="text-sm font-medium">{b.label}</p>
-                  <p className="text-xs text-muted-foreground">{b.description}</p>
+                  <p className="text-sm font-medium">{s.title}</p>
+                  <p className="text-xs text-muted-foreground">{s.desc}</p>
                 </div>
               </div>
             ))}

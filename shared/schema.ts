@@ -18,8 +18,10 @@ export const brokerConnections = pgTable("broker_connections", {
   broker: text("broker").notNull(),
   apiKey: text("api_key").notNull(),
   apiSecret: text("api_secret").notNull(),
+  accessToken: text("access_token"),
   isActive: boolean("is_active").notNull().default(false),
   balance: real("balance").default(0),
+  lastConnected: timestamp("last_connected"),
 });
 
 export const strategies = pgTable("strategies", {

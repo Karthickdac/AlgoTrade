@@ -1,18 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   TrendingUp, TrendingDown, Activity, BarChart3,
   Target, Layers, ArrowUpRight, ArrowDownRight,
+  Plug, IndianRupee, Wallet, AlertTriangle,
 } from "lucide-react";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell,
 } from "recharts";
-import type { Trade, Strategy } from "@shared/schema";
-
-const COLORS = ["hsl(142, 76%, 36%)", "hsl(0, 84%, 60%)", "hsl(217, 91%, 60%)", "hsl(35, 91%, 50%)", "hsl(271, 91%, 55%)"];
+import { Link } from "wouter";
+import type { Strategy } from "@shared/schema";
 
 function StatCard({ title, value, subtitle, icon: Icon, trend, testId }: {
   title: string; value: string; subtitle?: string; icon: any; trend?: "up" | "down" | "neutral"; testId: string;
@@ -48,26 +49,39 @@ export default function Dashboard() {
     queryKey: ["/api/dashboard/stats"],
   });
 
-  const { data: trades = [], isLoading: tradesLoading } = useQuery<Trade[]>({
-    queryKey: ["/api/trades"],
+  const { data: positions } = useQuery<any>({
+    queryKey: ["/api/zerodha/positions"],
+    enabled: !!stats?.brokerConnected,
+    refetchInterval: 30000,
+  });
+
+  const { data: orders } = useQuery<any>({
+    queryKey: ["/api/zerodha/orders"],
+    enabled: !!stats?.brokerConnected,
+    refetchInterval: 30000,
   });
 
   const { data: strategiesList = [] } = useQuery<Strategy[]>({
     queryKey: ["/api/strategies"],
   });
 
-  const equityData = trades
-    .filter(t => t.status === "closed")
-    .sort((a, b) => new Date(a.entryTime).getTime() - new Date(b.entryTime).getTime())
-    .reduce((acc: any[], trade, i) => {
-      const prevEquity = acc.length > 0 ? acc[acc.length - 1].equity : 500000;
-      acc.push({
-        name: `T${i + 1}`,
-        equity: Math.round(prevEquity + (trade.pnl || 0)),
-        pnl: trade.pnl || 0,
-      });
-      return acc;
-    }, []);
+  const netPositions = positions?.net || [];
+  const openPositions = netPositions.filter((p: any) => p.quantity !== 0);
+  const allOrders = orders || [];
+  const completedOrders = allOrders.filter((o: any) => o.status === "COMPLETE");
+
+  const positionPnlData = openPositions.map((p: any, i: number) => ({
+    name: p.tradingsymbol?.length > 10 ? p.tradingsymbol.slice(0, 10) + "..." : p.tradingsymbol,
+    pnl: p.pnl || 0,
+    unrealised: p.unrealised || 0,
+  }));
+
+  const buyOrders = completedOrders.filter((o: any) => o.transaction_type === "BUY").length;
+  const sellOrders = completedOrders.filter((o: any) => o.transaction_type === "SELL").length;
+  const orderTypeData = [
+    { name: "Buy", value: buyOrders },
+    { name: "Sell", value: sellOrders },
+  ];
 
   const stratPerformance = strategiesList
     .filter(s => (s.totalTrades || 0) > 0)
@@ -78,13 +92,6 @@ export default function Dashboard() {
       pnl: s.totalPnl || 0,
       winRate: s.winRate || 0,
     }));
-
-  const winLossData = [
-    { name: "Wins", value: trades.filter(t => t.status === "closed" && (t.pnl || 0) > 0).length },
-    { name: "Losses", value: trades.filter(t => t.status === "closed" && (t.pnl || 0) <= 0).length },
-  ];
-
-  const recentTrades = trades.slice(0, 8);
 
   if (statsLoading) {
     return (
@@ -98,127 +105,269 @@ export default function Dashboard() {
     );
   }
 
+  const brokerConnected = stats?.brokerConnected;
+
   return (
     <div className="p-6 space-y-6 overflow-auto h-full">
       <div className="flex items-center justify-between gap-1">
         <div>
           <h1 className="text-2xl font-bold tracking-tight" data-testid="text-dashboard-title">Dashboard</h1>
-          <p className="text-sm text-muted-foreground">Real-time trading performance overview</p>
+          <p className="text-sm text-muted-foreground">
+            {brokerConnected ? "Live data from your Zerodha account" : "Connect your broker to see live data"}
+          </p>
         </div>
-        <Badge variant="secondary" data-testid="badge-market-status">
-          <Activity className="w-3 h-3 mr-1" />
-          Market Open
+        <Badge variant={brokerConnected ? "default" : "secondary"} data-testid="badge-broker-status">
+          {brokerConnected ? (
+            <><Activity className="w-3 h-3 mr-1" />Live</>
+          ) : (
+            <><Plug className="w-3 h-3 mr-1" />Offline</>
+          )}
         </Badge>
       </div>
 
+      {stats?.brokerError && (
+        <Card className="border-amber-500/50">
+          <CardContent className="p-4 flex items-center gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
+            <div>
+              <p className="text-sm font-medium">Broker connection issue</p>
+              <p className="text-xs text-muted-foreground">{stats.brokerError}. Please re-login from the Brokers page.</p>
+            </div>
+            <Link href="/brokers">
+              <Button size="sm" variant="secondary">Fix</Button>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
+
+      {!brokerConnected && !stats?.brokerError && (
+        <Card>
+          <CardContent className="p-8 text-center">
+            <Plug className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
+            <h3 className="text-lg font-semibold mb-1" data-testid="text-connect-prompt">Connect your Zerodha account</h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Link your Zerodha Kite account to see live positions, orders, margins, and P&L
+            </p>
+            <Link href="/brokers">
+              <Button data-testid="button-connect-broker-cta">
+                <Plug className="w-4 h-4 mr-2" />
+                Connect Broker
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          title="Total P&L"
-          value={`${stats?.totalPnl >= 0 ? "+" : ""}${stats?.totalPnl?.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }) || "0"}`}
-          subtitle={`Today: ${stats?.todayPnl >= 0 ? "+" : ""}${stats?.todayPnl?.toFixed(0) || "0"}`}
-          icon={stats?.totalPnl >= 0 ? TrendingUp : TrendingDown}
-          trend={stats?.totalPnl >= 0 ? "up" : "down"}
+          title="Today's P&L"
+          value={`${(stats?.todayPnl || 0) >= 0 ? "+" : ""}${(stats?.todayPnl || 0).toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 })}`}
+          icon={(stats?.todayPnl || 0) >= 0 ? TrendingUp : TrendingDown}
+          trend={(stats?.todayPnl || 0) >= 0 ? "up" : "down"}
           testId="text-total-pnl"
-        />
-        <StatCard
-          title="Win Rate"
-          value={`${stats?.winRate || 0}%`}
-          subtitle={`${stats?.totalTrades || 0} total trades`}
-          icon={Target}
-          trend={(stats?.winRate || 0) > 50 ? "up" : "down"}
-          testId="text-win-rate"
         />
         <StatCard
           title="Open Positions"
           value={`${stats?.openTrades || 0}`}
-          subtitle="Active right now"
+          subtitle={brokerConnected ? "From Zerodha" : "No data"}
           icon={Layers}
           trend="neutral"
           testId="text-open-positions"
         />
         <StatCard
-          title="Active Strategies"
-          value={`${stats?.activeStrategies || 0}/${stats?.totalStrategies || 0}`}
-          subtitle="Strategies running"
-          icon={BarChart3}
+          title="Today's Orders"
+          value={`${stats?.totalTrades || 0}`}
+          subtitle={`${completedOrders.length} completed`}
+          icon={Target}
           trend="neutral"
-          testId="text-active-strategies"
+          testId="text-todays-orders"
         />
+        {stats?.margins ? (
+          <StatCard
+            title="Available Margin"
+            value={`${(stats.margins.availableBalance || 0).toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 })}`}
+            subtitle={`Used: ${(stats.margins.usedMargin || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`}
+            icon={Wallet}
+            trend="neutral"
+            testId="text-available-margin"
+          />
+        ) : (
+          <StatCard
+            title="Active Strategies"
+            value={`${stats?.activeStrategies || 0}/${stats?.totalStrategies || 0}`}
+            subtitle="Strategies configured"
+            icon={BarChart3}
+            trend="neutral"
+            testId="text-active-strategies"
+          />
+        )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Equity Curve</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={equityData}>
-                  <defs>
-                    <linearGradient id="equityGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="hsl(217, 91%, 60%)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="hsl(217, 91%, 60%)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11 }} className="fill-muted-foreground" />
-                  <YAxis tick={{ fontSize: 11 }} className="fill-muted-foreground" />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "hsl(var(--card))",
-                      border: "1px solid hsl(var(--border))",
-                      borderRadius: "6px",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Area type="monotone" dataKey="equity" stroke="hsl(217, 91%, 60%)" fill="url(#equityGradient)" strokeWidth={2} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
+      {brokerConnected && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card className="lg:col-span-2">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Open Positions P&L</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {positionPnlData.length > 0 ? (
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={positionPnlData}>
+                      <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11 }} className="fill-muted-foreground" />
+                      <YAxis tick={{ fontSize: 11 }} className="fill-muted-foreground" />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "hsl(var(--card))",
+                          border: "1px solid hsl(var(--border))",
+                          borderRadius: "6px",
+                          fontSize: "12px",
+                        }}
+                      />
+                      <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
+                        {positionPnlData.map((entry: any, i: number) => (
+                          <Cell key={i} fill={entry.pnl >= 0 ? "hsl(142, 76%, 36%)" : "hsl(0, 84%, 50%)"} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="h-64 flex items-center justify-center">
+                  <p className="text-sm text-muted-foreground">No open positions</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Order Distribution</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {completedOrders.length > 0 ? (
+                <>
+                  <div className="h-64 flex items-center justify-center">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie data={orderTypeData} cx="50%" cy="50%" innerRadius={55} outerRadius={80} dataKey="value" paddingAngle={4}>
+                          <Cell fill="hsl(142, 76%, 36%)" />
+                          <Cell fill="hsl(0, 84%, 50%)" />
+                        </Pie>
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "hsl(var(--card))",
+                            border: "1px solid hsl(var(--border))",
+                            borderRadius: "6px",
+                            fontSize: "12px",
+                          }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="flex justify-center gap-4 -mt-2">
+                    <div className="flex items-center gap-1.5">
+                      <div className="w-2.5 h-2.5 rounded-sm" style={{ background: "hsl(142, 76%, 36%)" }} />
+                      <span className="text-xs text-muted-foreground">Buy ({buyOrders})</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="w-2.5 h-2.5 rounded-sm" style={{ background: "hsl(0, 84%, 50%)" }} />
+                      <span className="text-xs text-muted-foreground">Sell ({sellOrders})</span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="h-64 flex items-center justify-center">
+                  <p className="text-sm text-muted-foreground">No orders today</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {brokerConnected && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Positions</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {openPositions.length > 0 ? (
+                <div className="space-y-2">
+                  {openPositions.map((pos: any, i: number) => (
+                    <div key={i} className="flex items-center justify-between gap-1 py-2 border-b border-border/50 last:border-0" data-testid={`position-row-${i}`}>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge variant={pos.quantity > 0 ? "default" : "destructive"} className="text-xs">
+                            {pos.quantity > 0 ? "LONG" : "SHORT"}
+                          </Badge>
+                          <span className="text-sm font-medium">{pos.tradingsymbol}</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Qty: {Math.abs(pos.quantity)} | Avg: {pos.average_price?.toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className={`text-sm font-semibold tabular-nums ${(pos.pnl || 0) >= 0 ? "text-emerald-500" : "text-red-500"}`}>
+                          {(pos.pnl || 0) >= 0 ? "+" : ""}{pos.pnl?.toFixed(2) || "0.00"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">LTP: {pos.last_price?.toFixed(2)}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-center text-muted-foreground py-8">No open positions</p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Recent Orders</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {allOrders.length > 0 ? (
+                <div className="space-y-2">
+                  {allOrders.slice(0, 8).map((order: any, i: number) => (
+                    <div key={i} className="flex items-center justify-between gap-1 py-2 border-b border-border/50 last:border-0" data-testid={`order-row-${i}`}>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge variant={order.transaction_type === "BUY" ? "default" : "destructive"} className="text-xs">
+                            {order.transaction_type}
+                          </Badge>
+                          <span className="text-sm font-medium">{order.tradingsymbol}</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {order.order_type} | Qty: {order.quantity} | {order.product}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-sm font-semibold tabular-nums">
+                          {order.average_price > 0 ? order.average_price.toFixed(2) : order.price?.toFixed(2) || "-"}
+                        </p>
+                        <Badge
+                          variant={order.status === "COMPLETE" ? "secondary" : order.status === "REJECTED" ? "destructive" : "outline"}
+                          className="text-xs"
+                        >
+                          {order.status}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-center text-muted-foreground py-8">No orders today</p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {stratPerformance.length > 0 && (
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Win/Loss Ratio</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64 flex items-center justify-center">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={winLossData} cx="50%" cy="50%" innerRadius={55} outerRadius={80} dataKey="value" paddingAngle={4}>
-                    {winLossData.map((_, i) => (
-                      <Cell key={i} fill={i === 0 ? "hsl(142, 76%, 36%)" : "hsl(0, 84%, 50%)"} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "hsl(var(--card))",
-                      border: "1px solid hsl(var(--border))",
-                      borderRadius: "6px",
-                      fontSize: "12px",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="flex justify-center gap-4 -mt-2">
-              <div className="flex items-center gap-1.5">
-                <div className="w-2.5 h-2.5 rounded-sm" style={{ background: "hsl(142, 76%, 36%)" }} />
-                <span className="text-xs text-muted-foreground">Wins ({winLossData[0]?.value})</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="w-2.5 h-2.5 rounded-sm" style={{ background: "hsl(0, 84%, 50%)" }} />
-                <span className="text-xs text-muted-foreground">Losses ({winLossData[1]?.value})</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Strategy Performance</CardTitle>
           </CardHeader>
@@ -247,39 +396,7 @@ export default function Dashboard() {
             </div>
           </CardContent>
         </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Recent Trades</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {recentTrades.map((trade) => (
-                <div key={trade.id} className="flex items-center justify-between gap-1 py-1.5 border-b border-border/50 last:border-0" data-testid={`trade-row-${trade.id}`}>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge variant={trade.side === "BUY" ? "default" : "destructive"} className="text-xs">
-                        {trade.side}
-                      </Badge>
-                      <span className="text-sm font-medium">{trade.instrument}</span>
-                    </div>
-                    <p className="text-xs text-muted-foreground truncate">{trade.strategyName}</p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className={`text-sm font-semibold tabular-nums ${(trade.pnl || 0) >= 0 ? "text-emerald-500" : "text-red-500"}`}>
-                      {(trade.pnl || 0) >= 0 ? "+" : ""}{trade.pnl?.toFixed(0) || "0"}
-                    </p>
-                    <Badge variant="outline" className="text-xs">{trade.status}</Badge>
-                  </div>
-                </div>
-              ))}
-              {recentTrades.length === 0 && (
-                <p className="text-sm text-center text-muted-foreground py-8">No trades yet</p>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      )}
     </div>
   );
 }
