@@ -19,6 +19,9 @@ interface SignalState {
   openTradeId: string | null;
   openEntryPrice: number | null;
   openQuantity: number | null;
+  stopLossPrice: number | null;
+  takeProfitPrice: number | null;
+  trailingHighLow: number | null;
   lastChecked: Date | null;
   lastOrderId: string | null;
   error: string | null;
@@ -26,7 +29,35 @@ interface SignalState {
 const liveSignalMap = new Map<string, SignalState>();
 
 function defaultSignalState(): SignalState {
-  return { lastSignal: 0, lastSignalTime: null, status: "idle", openTradeId: null, openEntryPrice: null, openQuantity: null, lastChecked: null, lastOrderId: null, error: null };
+  return {
+    lastSignal: 0, lastSignalTime: null, status: "idle",
+    openTradeId: null, openEntryPrice: null, openQuantity: null,
+    stopLossPrice: null, takeProfitPrice: null, trailingHighLow: null,
+    lastChecked: null, lastOrderId: null, error: null,
+  };
+}
+
+function istNow(): { h: number; m: number } {
+  const now = new Date();
+  const ist = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+  return { h: ist.getHours(), m: ist.getMinutes() };
+}
+
+function isSquareOffTime(squareOffTime: string): boolean {
+  const [sqH, sqM] = squareOffTime.split(":").map(Number);
+  const { h, m } = istNow();
+  return h > sqH || (h === sqH && m >= sqM);
+}
+
+function calcAtr(candles: import("./backtest").Candle[], period = 14): number {
+  if (candles.length < period + 1) return 0;
+  const trs: number[] = [];
+  for (let i = 1; i < candles.length; i++) {
+    const c = candles[i], p = candles[i - 1];
+    trs.push(Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close)));
+  }
+  const slice = trs.slice(-period);
+  return slice.reduce((a, b) => a + b, 0) / slice.length;
 }
 
 function isNseMarketOpen(): boolean {
@@ -300,6 +331,9 @@ export async function registerRoutes(
         lastSignalTime: state.lastSignalTime,
         lastChecked: state.lastChecked,
         openTradeId: state.openTradeId,
+        openEntryPrice: state.openEntryPrice,
+        stopLossPrice: state.stopLossPrice,
+        takeProfitPrice: state.takeProfitPrice,
         lastOrderId: state.lastOrderId,
         error: state.error,
         marketOpen: isNseMarketOpen(),
@@ -720,13 +754,37 @@ export async function registerRoutes(
       if (!isNseMarketOpen()) return;
       try {
         const allUsers = await storage.getAllActiveZerodhaConnections();
-        const uniqueUserIds = [...new Set(allUsers.map(c => c.userId))];
+        const uniqueUserIds = Array.from(new Set(allUsers.map(c => c.userId)));
         const allStrategies: any[] = [];
         for (const userId of uniqueUserIds) {
           const strats = await storage.getStrategies(userId);
           strats.filter(s => s.isActive).forEach(s => allStrategies.push({ ...s, userId }));
         }
         if (allStrategies.length === 0) return;
+
+        const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+
+        const closePosition = async (
+          state: SignalState, strategy: any, exitPrice: number, reason: string
+        ) => {
+          if (!state.openTradeId || state.openEntryPrice == null) return;
+          const qty = state.openQuantity ?? 1;
+          const pnl = state.lastSignal === 1
+            ? (exitPrice - state.openEntryPrice) * qty
+            : (state.openEntryPrice - exitPrice) * qty;
+          await storage.updateTrade(state.openTradeId, strategy.userId, {
+            exitPrice, pnl, status: "closed", exitTime: new Date(),
+          });
+          console.log(`[risk] ${strategy.name}: EXIT (${reason}) @ ₹${exitPrice.toFixed(2)} PnL=₹${pnl.toFixed(0)}`);
+          state.openTradeId = null;
+          state.openEntryPrice = null;
+          state.openQuantity = null;
+          state.stopLossPrice = null;
+          state.takeProfitPrice = null;
+          state.trailingHighLow = null;
+          state.lastSignal = 0;
+          state.status = "idle";
+        }
 
         for (const strategy of allStrategies) {
           const state = liveSignalMap.get(strategy.id) ?? defaultSignalState();
@@ -744,21 +802,121 @@ export async function registerRoutes(
             open: c.open, high: c.high, low: c.low,
             close: c.close, volume: c.volume ?? 0,
           }));
+          const lastCandle = candleData[candleData.length - 1];
+
+          const riskCfg = await storage.getRiskSettings(strategy.userId);
+          const maxDailyLoss    = riskCfg?.maxDailyLoss       ?? 5000;
+          const maxTrades       = riskCfg?.maxTradesPerDay     ?? 10;
+          const maxOpenPos      = riskCfg?.maxOpenPositions    ?? 3;
+          const slAtrMult       = riskCfg?.stopLossAtrMultiplier ?? 1.5;
+          const tpRR            = riskCfg?.takeProfitRRRatio   ?? 2.0;
+          const trailPct        = riskCfg?.trailingStopPct     ?? 0;
+          const squareOff       = riskCfg?.squareOffTime       ?? "15:15";
+
+          const isSquareOff = isSquareOffTime(squareOff);
+
+          if (state.openTradeId && state.openEntryPrice != null) {
+            if (isSquareOff) {
+              await closePosition(state, strategy, lastCandle.close, "square-off");
+              liveSignalMap.set(strategy.id, state);
+              continue;
+            }
+
+            if (state.stopLossPrice != null && state.takeProfitPrice != null) {
+              const hitSL = state.lastSignal === 1
+                ? lastCandle.low  <= state.stopLossPrice
+                : lastCandle.high >= state.stopLossPrice;
+              const hitTP = state.lastSignal === 1
+                ? lastCandle.high >= state.takeProfitPrice
+                : lastCandle.low  <= state.takeProfitPrice;
+
+              if (hitTP) {
+                await closePosition(state, strategy, state.takeProfitPrice, "take-profit");
+                liveSignalMap.set(strategy.id, state);
+                continue;
+              }
+              if (hitSL) {
+                await closePosition(state, strategy, state.stopLossPrice, "stop-loss");
+                liveSignalMap.set(strategy.id, state);
+                continue;
+              }
+            }
+
+            if (trailPct > 0 && state.trailingHighLow != null) {
+              if (state.lastSignal === 1) {
+                state.trailingHighLow = Math.max(state.trailingHighLow, lastCandle.high);
+                const trailStop = state.trailingHighLow * (1 - trailPct / 100);
+                if (lastCandle.low <= trailStop) {
+                  await closePosition(state, strategy, trailStop, "trailing-stop");
+                  liveSignalMap.set(strategy.id, state);
+                  continue;
+                }
+                state.stopLossPrice = Math.max(state.stopLossPrice ?? 0, trailStop);
+              } else if (state.lastSignal === -1) {
+                state.trailingHighLow = Math.min(state.trailingHighLow, lastCandle.low);
+                const trailStop = state.trailingHighLow * (1 + trailPct / 100);
+                if (lastCandle.high >= trailStop) {
+                  await closePosition(state, strategy, trailStop, "trailing-stop");
+                  liveSignalMap.set(strategy.id, state);
+                  continue;
+                }
+                state.stopLossPrice = Math.min(state.stopLossPrice ?? Infinity, trailStop);
+              }
+            }
+          }
+
+          if (isSquareOff) { liveSignalMap.set(strategy.id, state); continue; }
+
+          const todayTrades = (await storage.getTrades(strategy.userId)).filter(
+            t => new Date(t.entryTime) >= todayStart
+          );
+          const todayLoss = Math.abs(
+            todayTrades.filter(t => (t.pnl ?? 0) < 0).reduce((s, t) => s + (t.pnl ?? 0), 0)
+          );
+          if (todayLoss >= maxDailyLoss) {
+            state.error = `Daily loss limit hit (₹${todayLoss.toFixed(0)} / ₹${maxDailyLoss})`;
+            console.warn(`[risk] ${strategy.name}: BLOCKED — daily loss limit reached`);
+            liveSignalMap.set(strategy.id, state);
+            continue;
+          }
+          if (todayTrades.length >= maxTrades) {
+            state.error = `Max trades/day reached (${todayTrades.length}/${maxTrades})`;
+            console.warn(`[risk] ${strategy.name}: BLOCKED — max trades per day`);
+            liveSignalMap.set(strategy.id, state);
+            continue;
+          }
+          const allOpenTrades = (await storage.getTrades(strategy.userId)).filter(t => t.status === "open");
+          if (allOpenTrades.length >= maxOpenPos && !state.openTradeId) {
+            state.error = `Max open positions reached (${allOpenTrades.length}/${maxOpenPos})`;
+            console.warn(`[risk] ${strategy.name}: BLOCKED — max open positions`);
+            liveSignalMap.set(strategy.id, state);
+            continue;
+          }
+
+          state.error = null;
+
           const params = DEFAULT_PARAMS[strategy.type] ?? {};
           const signals = generateSignals(strategy.type, candleData, params);
           const latestSignal = signals[signals.length - 1] ?? 0;
 
-          if (latestSignal !== 0 && latestSignal !== state.lastSignal) {
+          if (latestSignal !== 0 && latestSignal !== state.lastSignal && !state.openTradeId) {
             const side = latestSignal === 1 ? "BUY" : "SELL";
             const lotSize = LOT_SIZE[strategy.instrument] ?? 50;
-            const entryPrice = candleData[candleData.length - 1].close;
+            const entryPrice = lastCandle.close;
+
+            const atrVal = calcAtr(candleData, 14);
+            const slPoints = atrVal > 0 ? atrVal * slAtrMult : entryPrice * 0.005;
+            const tpPoints = slPoints * tpRR;
+            const stopLossPrice   = side === "BUY" ? entryPrice - slPoints : entryPrice + slPoints;
+            const takeProfitPrice = side === "BUY" ? entryPrice + tpPoints : entryPrice - tpPoints;
 
             try {
               const conn = await getActiveZerodhaConnection(strategy.userId);
               if (conn) {
+                const yr = new Date().getFullYear().toString().slice(-2);
+                const mo = String(new Date().getMonth() + 1).padStart(2, "0");
                 const tradingSymbol = strategy.instrument === "BANKNIFTY"
-                  ? `BANKNIFTY${new Date().getFullYear().toString().slice(-2)}${String(new Date().getMonth() + 1).padStart(2, "0")}FUT`
-                  : `NIFTY${new Date().getFullYear().toString().slice(-2)}${String(new Date().getMonth() + 1).padStart(2, "0")}FUT`;
+                  ? `BANKNIFTY${yr}${mo}FUT` : `NIFTY${yr}${mo}FUT`;
                 const order = await zerodha.placeOrder(conn.apiKey, conn.accessToken!, {
                   tradingsymbol: tradingSymbol,
                   exchange: "NFO",
@@ -789,26 +947,17 @@ export async function registerRoutes(
             state.openTradeId = trade.id;
             state.openEntryPrice = entryPrice;
             state.openQuantity = lotSize;
+            state.stopLossPrice = stopLossPrice;
+            state.takeProfitPrice = takeProfitPrice;
+            state.trailingHighLow = trailPct > 0 ? entryPrice : null;
             state.status = side === "BUY" ? "long" : "short";
-            state.error = null;
-            console.log(`[live] ${strategy.name}: ${side} signal @ ₹${entryPrice.toFixed(2)} | instrument: ${strategy.instrument}`);
-          } else if (latestSignal === 0 && state.lastSignal !== 0) {
-            if (state.openTradeId && state.openEntryPrice != null) {
-              const exitPrice = candleData[candleData.length - 1].close;
-              const qty = state.openQuantity ?? 1;
-              const pnl = state.lastSignal === 1
-                ? (exitPrice - state.openEntryPrice) * qty
-                : (state.openEntryPrice - exitPrice) * qty;
-              await storage.updateTrade(state.openTradeId, strategy.userId, {
-                exitPrice, pnl, status: "closed", exitTime: new Date(),
-              });
-              state.openTradeId = null;
-              state.openEntryPrice = null;
-              state.openQuantity = null;
-            }
-            state.lastSignal = 0;
-            state.status = "idle";
+            console.log(
+              `[live] ${strategy.name}: ${side} @ ₹${entryPrice.toFixed(2)} | SL=₹${stopLossPrice.toFixed(2)} TP=₹${takeProfitPrice.toFixed(2)}`
+            );
+          } else if (latestSignal === 0 && state.lastSignal !== 0 && state.openTradeId) {
+            await closePosition(state, strategy, lastCandle.close, "signal-exit");
           }
+
           liveSignalMap.set(strategy.id, state);
         }
       } catch (err: any) {

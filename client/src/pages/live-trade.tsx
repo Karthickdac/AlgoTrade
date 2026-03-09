@@ -22,6 +22,9 @@ interface StrategySignal {
   lastSignalTime: string | null;
   lastChecked: string | null;
   openTradeId: string | null;
+  openEntryPrice: number | null;
+  stopLossPrice: number | null;
+  takeProfitPrice: number | null;
   lastOrderId: string | null;
   error: string | null;
   marketOpen: boolean;
@@ -276,6 +279,26 @@ export default function LiveTradePage() {
                         {s.lastOrderId && !s.error && (
                           <span className="text-[10px] text-blue-400">Order: {s.lastOrderId}</span>
                         )}
+                      </div>
+                    )}
+                    {(s.status === "long" || s.status === "short") && s.openEntryPrice != null && (
+                      <div className="mt-2 grid grid-cols-3 gap-1 text-[10px]">
+                        <div className="rounded bg-background/50 px-2 py-1 text-center">
+                          <p className="text-muted-foreground">Entry</p>
+                          <p className="font-semibold tabular-nums">₹{s.openEntryPrice.toLocaleString("en-IN")}</p>
+                        </div>
+                        <div className="rounded bg-red-500/10 px-2 py-1 text-center">
+                          <p className="text-red-400/70">SL</p>
+                          <p className="font-semibold text-red-400 tabular-nums">
+                            {s.stopLossPrice != null ? `₹${s.stopLossPrice.toLocaleString("en-IN")}` : "—"}
+                          </p>
+                        </div>
+                        <div className="rounded bg-emerald-500/10 px-2 py-1 text-center">
+                          <p className="text-emerald-400/70">TP</p>
+                          <p className="font-semibold text-emerald-400 tabular-nums">
+                            {s.takeProfitPrice != null ? `₹${s.takeProfitPrice.toLocaleString("en-IN")}` : "—"}
+                          </p>
+                        </div>
                       </div>
                     )}
                     {s.lastSignalTime && (

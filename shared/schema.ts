@@ -61,6 +61,11 @@ export const riskSettings = pgTable("risk_settings", {
   maxTradesPerDay: integer("max_trades_per_day").notNull().default(10),
   capitalPerTrade: real("capital_per_trade").notNull().default(50000),
   maxOpenPositions: integer("max_open_positions").notNull().default(3),
+  stopLossAtrMultiplier: real("stop_loss_atr_multiplier").notNull().default(1.5),
+  takeProfitRRRatio: real("take_profit_rr_ratio").notNull().default(2.0),
+  trailingStopPct: real("trailing_stop_pct").notNull().default(0),
+  squareOffTime: text("square_off_time").notNull().default("15:15"),
+  maxCapitalRiskPct: real("max_capital_risk_pct").notNull().default(1.5),
 });
 
 export const alerts = pgTable("alerts", {
@@ -160,6 +165,11 @@ export const insertRiskSettingsSchema = createInsertSchema(riskSettings).pick({
   maxTradesPerDay: true,
   capitalPerTrade: true,
   maxOpenPositions: true,
+  stopLossAtrMultiplier: true,
+  takeProfitRRRatio: true,
+  trailingStopPct: true,
+  squareOffTime: true,
+  maxCapitalRiskPct: true,
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
