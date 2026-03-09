@@ -8,10 +8,11 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import {
-  Play, Trash2, ChevronDown, ChevronUp, FlaskConical, TrendingUp, Layers,
+  Play, Trash2, ChevronDown, ChevronUp, FlaskConical, TrendingUp, Layers, Lock,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/lib/auth";
 import type { Strategy, Backtest } from "@shared/schema";
 
 const SYMBOLS = ["NIFTY 50", "NIFTY BANK"];
@@ -309,6 +310,7 @@ function SummaryTable({ backtests }: { backtests: Backtest[] }) {
 }
 
 export default function BacktestPage() {
+  const { user } = useAuth();
   const { toast } = useToast();
   const [strategyId, setStrategyId] = useState("");
   const [symbol, setSymbol] = useState("NIFTY 50");
@@ -377,8 +379,23 @@ export default function BacktestPage() {
   });
 
   const activeBt = backtests.find(b => b.id === selectedBt) ?? null;
-
   const canRun = !!strategyId && !!symbol && !!interval && !!fromDate && !!toDate;
+
+  if (user?.role !== "admin") {
+    return (
+      <div className="flex flex-col items-center justify-center h-full p-10 text-center gap-4">
+        <div className="flex items-center justify-center w-16 h-16 rounded-2xl bg-muted">
+          <Lock className="w-8 h-8 text-muted-foreground" />
+        </div>
+        <div>
+          <h2 className="text-lg font-semibold">Admin Access Only</h2>
+          <p className="text-sm text-muted-foreground mt-1 max-w-xs">
+            Backtesting is restricted to administrators. Contact your admin to request access.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-6 space-y-6 overflow-auto h-full">

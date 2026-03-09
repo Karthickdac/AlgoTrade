@@ -15,17 +15,17 @@ import { useTheme } from "@/lib/theme";
 import { Button } from "@/components/ui/button";
 
 const mainItems = [
-  { title: "Dashboard", url: "/", icon: LayoutDashboard },
-  { title: "Live Trade", url: "/live-trade", icon: Activity },
-  { title: "Portfolio", url: "/portfolio", icon: Wallet },
-  { title: "Market Data", url: "/market", icon: BarChart2 },
-  { title: "Strategies", url: "/strategies", icon: TrendingUp },
-  { title: "Backtesting", url: "/backtest", icon: FlaskConical },
-  { title: "Brokers", url: "/brokers", icon: Plug },
-  { title: "Trade History", url: "/trades", icon: History },
-  { title: "Risk Management", url: "/risk", icon: ShieldCheck },
-  { title: "Alerts", url: "/alerts", icon: Bell },
-  { title: "Plans", url: "/plans", icon: CreditCard },
+  { title: "Dashboard", url: "/", icon: LayoutDashboard, adminOnly: false },
+  { title: "Live Trade", url: "/live-trade", icon: Activity, adminOnly: false },
+  { title: "Portfolio", url: "/portfolio", icon: Wallet, adminOnly: false },
+  { title: "Market Data", url: "/market", icon: BarChart2, adminOnly: false },
+  { title: "Strategies", url: "/strategies", icon: TrendingUp, adminOnly: false },
+  { title: "Backtesting", url: "/backtest", icon: FlaskConical, adminOnly: true },
+  { title: "Brokers", url: "/brokers", icon: Plug, adminOnly: false },
+  { title: "Trade History", url: "/trades", icon: History, adminOnly: false },
+  { title: "Risk Management", url: "/risk", icon: ShieldCheck, adminOnly: false },
+  { title: "Alerts", url: "/alerts", icon: Bell, adminOnly: false },
+  { title: "Plans", url: "/plans", icon: CreditCard, adminOnly: false },
 ];
 
 export function AppSidebar() {
@@ -51,7 +51,7 @@ export function AppSidebar() {
           <SidebarGroupLabel>Platform</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {mainItems.map((item) => (
+              {mainItems.filter(item => !item.adminOnly || user?.role === "admin").map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild data-active={location === item.url}>
                     <Link href={item.url} data-testid={`link-${item.title.toLowerCase().replace(/\s/g, '-')}`}>

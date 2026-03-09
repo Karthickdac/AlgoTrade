@@ -94,3 +94,9 @@ export function requireAuth(req: any, res: any, next: any) {
   if (req.isAuthenticated()) return next();
   res.status(401).json({ message: "Not authenticated" });
 }
+
+export function requireAdmin(req: any, res: any, next: any) {
+  if (!req.isAuthenticated()) return res.status(401).json({ message: "Not authenticated" });
+  if ((req.user as any).role !== "admin") return res.status(403).json({ message: "Admin access required" });
+  return next();
+}

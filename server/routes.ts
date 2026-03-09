@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { randomBytes } from "crypto";
 import { storage } from "./storage";
-import { setupAuth, requireAuth } from "./auth";
+import { setupAuth, requireAuth, requireAdmin } from "./auth";
 import { insertBrokerSchema, insertRiskSettingsSchema } from "@shared/schema";
 import { z } from "zod";
 import * as zerodha from "./zerodha";
@@ -246,26 +246,26 @@ export async function registerRoutes(
     res.json({ message: "Deleted" });
   });
 
-  app.get("/api/backtests", requireAuth, async (req, res) => {
+  app.get("/api/backtests", requireAdmin, async (req, res) => {
     const user = req.user as any;
     const list = await storage.getBacktests(user.id);
     res.json(list);
   });
 
-  app.get("/api/backtests/:id", requireAuth, async (req, res) => {
+  app.get("/api/backtests/:id", requireAdmin, async (req, res) => {
     const user = req.user as any;
     const bt = await storage.getBacktest(req.params.id, user.id);
     if (!bt) return res.status(404).json({ message: "Not found" });
     res.json(bt);
   });
 
-  app.delete("/api/backtests/:id", requireAuth, async (req, res) => {
+  app.delete("/api/backtests/:id", requireAdmin, async (req, res) => {
     const user = req.user as any;
     await storage.deleteBacktest(req.params.id, user.id);
     res.json({ message: "Deleted" });
   });
 
-  app.post("/api/backtests", requireAuth, async (req, res) => {
+  app.post("/api/backtests", requireAdmin, async (req, res) => {
     const user = req.user as any;
     const { strategyId, symbol, interval, fromDate, toDate, parameters } = req.body;
 
