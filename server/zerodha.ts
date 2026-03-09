@@ -94,6 +94,67 @@ export async function getOrderTrades(apiKey: string, accessToken: string, orderI
   return data.data;
 }
 
+// instrument is "NSE:NIFTY 50", "NSE:NIFTY BANK", "BSE:SENSEX", etc.
+export async function getQuotes(apiKey: string, accessToken: string, instruments: string[]) {
+  const params = instruments.map(i => `i=${encodeURIComponent(i)}`).join("&");
+  const data = await kiteRequest(`/quote?${params}`, apiKey, accessToken);
+  return data.data as Record<string, {
+    instrument_token: number;
+    last_price: number;
+    ohlc: { open: number; high: number; low: number; close: number };
+    volume: number;
+    oi: number;
+    change: number;
+    timestamp: string;
+  }>;
+}
+
+export async function getOHLC(apiKey: string, accessToken: string, instruments: string[]) {
+  const params = instruments.map(i => `i=${encodeURIComponent(i)}`).join("&");
+  const data = await kiteRequest(`/quote/ohlc?${params}`, apiKey, accessToken);
+  return data.data as Record<string, {
+    instrument_token: number;
+    last_price: number;
+    ohlc: { open: number; high: number; low: number; close: number };
+  }>;
+}
+
+export async function getLTP(apiKey: string, accessToken: string, instruments: string[]) {
+  const params = instruments.map(i => `i=${encodeURIComponent(i)}`).join("&");
+  const data = await kiteRequest(`/quote/ltp?${params}`, apiKey, accessToken);
+  return data.data as Record<string, { instrument_token: number; last_price: number }>;
+}
+
+// instrument_token: 256265 = NIFTY 50, 260105 = NIFTY BANK
+// interval: "minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"
+export async function getHistoricalData(
+  apiKey: string,
+  accessToken: string,
+  instrumentToken: number,
+  interval: string,
+  from: Date,
+  to: Date,
+  continuous: boolean = false
+) {
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ` +
+    `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+
+  const params = new URLSearchParams({
+    from: fmt(from),
+    to: fmt(to),
+    continuous: continuous ? "1" : "0",
+  });
+
+  const data = await kiteRequest(
+    `/instruments/historical/${instrumentToken}/${interval}?${params}`,
+    apiKey,
+    accessToken
+  );
+
+  return (data.data?.candles || []) as Array<[string, number, number, number, number, number, number]>;
+}
+
 export async function placeOrder(
   apiKey: string,
   accessToken: string,
@@ -151,3 +212,9 @@ export async function cancelOrder(apiKey: string, accessToken: string, orderId: 
   });
   return data.data;
 }
+
+// Tracked instruments
+export const TRACKED_INSTRUMENTS = [
+  { symbol: "NIFTY 50",   exchange: "NSE", quoteKey: "NSE:NIFTY 50",   token: 256265 },
+  { symbol: "NIFTY BANK", exchange: "NSE", quoteKey: "NSE:NIFTY BANK",  token: 260105 },
+];

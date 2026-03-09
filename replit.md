@@ -49,5 +49,14 @@ A full-stack autonomous algorithmic trading platform for Nifty and BankNifty wit
 - `DELETE /api/zerodha/orders/:orderId` - Cancel order
 - `GET /api/dashboard/stats` - Aggregated stats (from Zerodha if connected, else local DB)
 
+## Market Data
+Live market data is fetched from Zerodha and stored in the `market_data` table:
+- **Auto-scheduler**: runs every 60 seconds for all users with active Zerodha sessions
+- **Instruments tracked**: NIFTY 50 (token: 256265) and NIFTY BANK (token: 260105)
+- **Data stored**: Full quotes (LTP, OHLC, volume, OI) + 5-minute historical candles for today
+- **Pruning**: Data older than 7 days is automatically removed every 6 hours
+- **Manual trigger**: `POST /api/market-data/fetch` lets users force-fetch immediately
+- **Candle endpoint**: `GET /api/market-data/candles?symbol=NIFTY+50&interval=5minute`
+
 ## Database
-PostgreSQL with tables: users, broker_connections (with accessToken + lastConnected), strategies, trades, risk_settings, alerts
+PostgreSQL with tables: users, broker_connections (with accessToken + lastConnected), strategies, trades, risk_settings, alerts, market_data (OHLC candles + live quotes)

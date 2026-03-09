@@ -1,11 +1,14 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { storage } from "./storage";
 import { setupAuth, requireAuth } from "./auth";
 import { insertBrokerSchema, insertRiskSettingsSchema } from "@shared/schema";
 import { z } from "zod";
 import * as zerodha from "./zerodha";
+import { TRACKED_INSTRUMENTS } from "./zerodha";
+
+let schedulerStarted = false;
 
 const zerodhaOrderSchema = z.object({
   tradingsymbol: z.string().min(1).max(100),
@@ -358,6 +361,118 @@ export async function registerRoutes(
       });
     }
   });
+
+  app.post("/api/market-data/fetch", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) return res.status(400).json({ message: "No active Zerodha connection" });
+    try {
+      const result = await fetchAndStoreMarketData(user.id, conn.apiKey, conn.accessToken!);
+      res.json(result);
+    } catch (err: any) {
+      handleZerodhaError(err, res);
+    }
+  });
+
+  app.get("/api/market-data/quotes", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const quotes = await storage.getLatestQuotes(user.id);
+    res.json(quotes);
+  });
+
+  app.get("/api/market-data/candles", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const { symbol = "NIFTY 50", interval = "5minute", from, to } = req.query;
+    const fromDate = from ? new Date(from as string) : (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
+    const toDate = to ? new Date(to as string) : new Date();
+    const candles = await storage.getMarketCandles(
+      user.id, symbol as string, interval as string, fromDate, toDate
+    );
+    res.json(candles);
+  });
+
+  if (!schedulerStarted) {
+    schedulerStarted = true;
+    setInterval(async () => {
+      try {
+        const connections = await storage.getAllActiveZerodhaConnections();
+        for (const conn of connections) {
+          if (!conn.accessToken) continue;
+          await fetchAndStoreMarketData(conn.userId, conn.apiKey, conn.accessToken).catch(err => {
+            console.error(`[scheduler] market fetch failed for user ${conn.userId}:`, err.message);
+          });
+        }
+      } catch (err: any) {
+        console.error("[scheduler] error:", err.message);
+      }
+    }, 60_000);
+    console.log("[scheduler] Market data scheduler started — fetching every 60s");
+
+    setInterval(async () => {
+      try {
+        const connections = await storage.getAllActiveZerodhaConnections();
+        const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+        for (const conn of connections) {
+          await storage.pruneMarketData(conn.userId, cutoff).catch(() => {});
+        }
+      } catch {}
+    }, 6 * 60 * 60 * 1000);
+  }
+
+  async function fetchAndStoreMarketData(userId: string, apiKey: string, accessToken: string) {
+    const today = new Date();
+    const todayStart = new Date(today);
+    todayStart.setHours(9, 15, 0, 0);
+    const todayEnd = new Date(today);
+    todayEnd.setHours(15, 30, 0, 0);
+
+    const quoteKeys = TRACKED_INSTRUMENTS.map(i => i.quoteKey);
+    const quotes = await zerodha.getQuotes(apiKey, accessToken, quoteKeys);
+
+    const quoteRows: any[] = [];
+    for (const instr of TRACKED_INSTRUMENTS) {
+      const q = quotes[instr.quoteKey];
+      if (!q) continue;
+      quoteRows.push({
+        symbol: instr.symbol,
+        exchange: instr.exchange,
+        interval: "quote",
+        timestamp: new Date(q.timestamp || Date.now()),
+        open: q.ohlc.open,
+        high: q.ohlc.high,
+        low: q.ohlc.low,
+        close: q.last_price,
+        volume: q.volume || 0,
+        oi: q.oi || 0,
+      });
+    }
+    await storage.saveMarketCandles(userId, quoteRows);
+
+    let totalCandles = 0;
+    for (const instr of TRACKED_INSTRUMENTS) {
+      const candles = await zerodha.getHistoricalData(
+        apiKey, accessToken, instr.token, "5minute", todayStart, todayEnd
+      );
+      const rows = candles.map(([ts, o, h, l, c, vol, oi]) => ({
+        symbol: instr.symbol,
+        exchange: instr.exchange,
+        interval: "5minute",
+        timestamp: new Date(ts),
+        open: o, high: h, low: l, close: c,
+        volume: vol || 0,
+        oi: oi || 0,
+      }));
+      await storage.saveMarketCandles(userId, rows);
+      totalCandles += rows.length;
+    }
+
+    return {
+      saved: totalCandles + quoteRows.length,
+      symbols: TRACKED_INSTRUMENTS.map(i => i.symbol),
+      quotes: quoteRows.length,
+      candles: totalCandles,
+    };
+  }
 
   async function initDefaultStrategies(userId: string) {
     const defaults = [

@@ -72,6 +72,22 @@ export const alerts = pgTable("alerts", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+export const marketData = pgTable("market_data", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  symbol: text("symbol").notNull(),
+  exchange: text("exchange").notNull().default("NSE"),
+  interval: text("interval").notNull(),
+  timestamp: timestamp("timestamp").notNull(),
+  open: real("open").notNull(),
+  high: real("high").notNull(),
+  low: real("low").notNull(),
+  close: real("close").notNull(),
+  volume: integer("volume").default(0),
+  oi: real("oi").default(0),
+  fetchedAt: timestamp("fetched_at").notNull().defaultNow(),
+});
+
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
@@ -119,3 +135,4 @@ export type InsertTrade = z.infer<typeof insertTradeSchema>;
 export type RiskSettings = typeof riskSettings.$inferSelect;
 export type InsertRiskSettings = z.infer<typeof insertRiskSettingsSchema>;
 export type Alert = typeof alerts.$inferSelect;
+export type MarketData = typeof marketData.$inferSelect;

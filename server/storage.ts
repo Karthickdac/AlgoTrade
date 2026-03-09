@@ -1,13 +1,13 @@
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, gte, lt } from "drizzle-orm";
 import { db } from "./db";
 import {
-  users, brokerConnections, strategies, trades, riskSettings, alerts,
+  users, brokerConnections, strategies, trades, riskSettings, alerts, marketData,
   type User, type InsertUser,
   type BrokerConnection, type InsertBroker,
   type Strategy, type InsertStrategy,
   type Trade, type InsertTrade,
   type RiskSettings, type InsertRiskSettings,
-  type Alert,
+  type Alert, type MarketData,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -17,6 +17,7 @@ export interface IStorage {
 
   getBrokerConnections(userId: string): Promise<BrokerConnection[]>;
   getBrokerConnectionRaw(id: string, userId: string): Promise<BrokerConnection | undefined>;
+  getAllActiveZerodhaConnections(): Promise<BrokerConnection[]>;
   createBrokerConnection(userId: string, broker: InsertBroker): Promise<BrokerConnection>;
   updateBrokerConnection(id: string, userId: string, data: Partial<BrokerConnection>): Promise<BrokerConnection | undefined>;
   deleteBrokerConnection(id: string, userId: string): Promise<void>;
@@ -37,6 +38,11 @@ export interface IStorage {
   getAlerts(userId: string): Promise<Alert[]>;
   createAlert(userId: string, type: string, message: string): Promise<Alert>;
   markAlertRead(id: string, userId: string): Promise<void>;
+
+  saveMarketCandles(userId: string, rows: Omit<MarketData, "id" | "userId" | "fetchedAt">[]): Promise<void>;
+  getMarketCandles(userId: string, symbol: string, interval: string, from?: Date, to?: Date): Promise<MarketData[]>;
+  getLatestQuotes(userId: string): Promise<MarketData[]>;
+  pruneMarketData(userId: string, olderThan: Date): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -63,6 +69,15 @@ export class DatabaseStorage implements IStorage {
     const [conn] = await db.select().from(brokerConnections)
       .where(and(eq(brokerConnections.id, id), eq(brokerConnections.userId, userId)));
     return conn;
+  }
+
+  async getAllActiveZerodhaConnections(): Promise<BrokerConnection[]> {
+    return db.select().from(brokerConnections).where(
+      and(
+        eq(brokerConnections.broker, "zerodha"),
+        eq(brokerConnections.isActive, true),
+      )
+    );
   }
 
   async createBrokerConnection(userId: string, broker: InsertBroker): Promise<BrokerConnection> {
@@ -148,6 +163,44 @@ export class DatabaseStorage implements IStorage {
 
   async markAlertRead(id: string, userId: string): Promise<void> {
     await db.update(alerts).set({ isRead: true }).where(and(eq(alerts.id, id), eq(alerts.userId, userId)));
+  }
+
+  async saveMarketCandles(userId: string, rows: Omit<MarketData, "id" | "userId" | "fetchedAt">[]): Promise<void> {
+    if (rows.length === 0) return;
+    await db.insert(marketData).values(rows.map(r => ({ ...r, userId })));
+  }
+
+  async getMarketCandles(userId: string, symbol: string, interval: string, from?: Date, to?: Date): Promise<MarketData[]> {
+    const conditions = [
+      eq(marketData.userId, userId),
+      eq(marketData.symbol, symbol),
+      eq(marketData.interval, interval),
+    ];
+    if (from) conditions.push(gte(marketData.timestamp, from));
+    if (to) conditions.push(lt(marketData.timestamp, to));
+    return db.select().from(marketData)
+      .where(and(...conditions))
+      .orderBy(marketData.timestamp)
+      .limit(1000);
+  }
+
+  async getLatestQuotes(userId: string): Promise<MarketData[]> {
+    const symbols = ["NIFTY 50", "NIFTY BANK"];
+    const results: MarketData[] = [];
+    for (const symbol of symbols) {
+      const [latest] = await db.select().from(marketData)
+        .where(and(eq(marketData.userId, userId), eq(marketData.symbol, symbol), eq(marketData.interval, "quote")))
+        .orderBy(desc(marketData.timestamp))
+        .limit(1);
+      if (latest) results.push(latest);
+    }
+    return results;
+  }
+
+  async pruneMarketData(userId: string, olderThan: Date): Promise<void> {
+    await db.delete(marketData).where(
+      and(eq(marketData.userId, userId), lt(marketData.fetchedAt, olderThan))
+    );
   }
 }
 

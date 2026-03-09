@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, TrendingUp, Plug, ShieldCheck, History,
-  Bell, CreditCard, Settings, LogOut, Sun, Moon, Bot,
+  Bell, CreditCard, LogOut, Sun, Moon, Bot, BarChart2,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 
 const mainItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
+  { title: "Market Data", url: "/market", icon: BarChart2 },
   { title: "Strategies", url: "/strategies", icon: TrendingUp },
   { title: "Brokers", url: "/brokers", icon: Plug },
   { title: "Trade History", url: "/trades", icon: History },
