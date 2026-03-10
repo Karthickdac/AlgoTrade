@@ -272,7 +272,7 @@ function PasteTokenDialog({ conn, broker }: { conn: BrokerConnection; broker?: S
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/brokers/${conn.id}/manual-token`, { accessToken: token.trim() });
+      const res = await apiRequest("POST", `/api/brokers/${conn.id}/manual-token`, { requestToken: token.trim() });
       return res.json();
     },
     onSuccess: (data) => {
@@ -289,7 +289,11 @@ function PasteTokenDialog({ conn, broker }: { conn: BrokerConnection; broker?: S
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" data-testid={`button-paste-token-${conn.id}`}>
+        <Button
+          size="sm"
+          variant={conn.isActive ? "outline" : "default"}
+          data-testid={`button-paste-token-${conn.id}`}
+        >
           <KeyRound className="w-3.5 h-3.5 mr-1.5" /> Paste Token
         </Button>
       </DialogTrigger>
@@ -297,40 +301,41 @@ function PasteTokenDialog({ conn, broker }: { conn: BrokerConnection; broker?: S
         <DialogHeader>
           <DialogTitle>Paste Zerodha Access Token</DialogTitle>
           <DialogDescription>
-            Use this if OAuth login is not working. Get a fresh token by logging in manually.
+            After Zerodha login, look at your browser's address bar — the <strong>request_token</strong> is in the URL even if the page shows an error.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 pt-1">
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-400 space-y-2">
-            <p className="font-semibold">How to get your access token:</p>
-            <ol className="list-decimal list-inside space-y-1 text-amber-300/80">
-              <li>Open the link below in your browser</li>
-              <li>Login with your Zerodha credentials</li>
-              <li>After login, copy the <code className="bg-amber-500/20 px-1 rounded">request_token</code> from the URL</li>
-              <li>Paste it in the field below — we'll exchange it for a fresh access token</li>
-            </ol>
+          <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 p-3 text-xs space-y-3">
+            <p className="font-semibold text-blue-300">Step 1 — Open Zerodha Login</p>
             <a
               href={loginUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 text-amber-400 hover:underline font-medium mt-1"
+              className="flex items-center gap-1.5 text-blue-400 hover:underline font-medium"
             >
-              <ExternalLink className="w-3 h-3" /> Open Zerodha Login
+              <ExternalLink className="w-3.5 h-3.5" /> Click here to login to Zerodha
             </a>
+            <p className="text-muted-foreground">Login with your Zerodha credentials. After login, Zerodha will redirect your browser to a URL.</p>
+          </div>
+
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs space-y-2 text-amber-300">
+            <p className="font-semibold text-amber-300">Step 2 — Copy the token from the URL bar</p>
+            <p className="text-amber-300/80">Even if the page shows an error or is blank, look at your browser's address bar. The URL will contain:</p>
+            <code className="block bg-black/30 px-2 py-1 rounded text-[10px] break-all">
+              …?<span className="text-green-400 font-bold">request_token=AbCdEf123456</span>&status=success
+            </code>
+            <p className="text-amber-300/80">Copy only the token value after <code className="bg-amber-500/20 px-1 rounded">request_token=</code> and paste it below.</p>
           </div>
 
           <div className="space-y-1.5">
-            <Label>Request Token (from redirect URL)</Label>
+            <Label>Request Token</Label>
             <Textarea
-              placeholder="Paste the request_token value from the URL after login..."
+              placeholder="Paste the request_token value here…"
               value={token}
               onChange={e => setToken(e.target.value)}
-              className="font-mono text-xs h-20 resize-none"
+              className="font-mono text-xs h-16 resize-none"
               data-testid="input-manual-token"
             />
-            <p className="text-xs text-muted-foreground">
-              The URL looks like: <code className="text-[10px] bg-muted px-1 rounded">…/redirect?request_token=abc123&status=success</code>
-            </p>
           </div>
 
           <Button
@@ -339,7 +344,7 @@ function PasteTokenDialog({ conn, broker }: { conn: BrokerConnection; broker?: S
             onClick={() => saveMutation.mutate()}
             data-testid="button-submit-token"
           >
-            {saveMutation.isPending ? "Verifying & saving…" : "Exchange & Save Token"}
+            {saveMutation.isPending ? "Exchanging token…" : "Exchange & Connect"}
           </Button>
         </div>
       </DialogContent>

@@ -242,21 +242,25 @@ export async function registerRoutes(
     const user = req.user as any;
     const conn = await storage.getBrokerConnectionRaw(req.params.id, user.id);
     if (!conn) return res.status(404).json({ message: "Not found" });
-    const { accessToken } = req.body;
-    if (!accessToken || typeof accessToken !== "string" || accessToken.trim().length < 10) {
-      return res.status(400).json({ message: "Invalid access token" });
+    const { requestToken } = req.body;
+    if (!requestToken || typeof requestToken !== "string" || requestToken.trim().length < 10) {
+      return res.status(400).json({ message: "Invalid request token" });
     }
     try {
-      const profile = await zerodha.getProfile(conn.apiKey, accessToken.trim());
+      const { accessToken, userName } = await zerodha.generateAccessToken(
+        conn.apiKey,
+        conn.apiSecret,
+        requestToken.trim()
+      );
       await storage.updateBrokerConnection(conn.id, user.id, {
-        accessToken: accessToken.trim(),
+        accessToken,
         isActive: true,
         lastConnected: new Date(),
       });
-      console.log(`[zerodha] Manual token saved for user ${user.id} (${profile?.user_name ?? "unknown"})`);
-      res.json({ message: "Token saved", userName: profile?.user_name });
+      console.log(`[zerodha] Manual token exchanged & saved for user ${user.id} (${userName})`);
+      res.json({ message: "Token saved", userName });
     } catch (err: any) {
-      console.error("[zerodha] Manual token validation failed:", err.message);
+      console.error("[zerodha] Manual token exchange failed:", err.message);
       res.status(400).json({ message: `Token rejected by Zerodha: ${err.message}` });
     }
   });
