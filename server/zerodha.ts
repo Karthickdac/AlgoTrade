@@ -136,9 +136,12 @@ export async function getHistoricalData(
   to: Date,
   continuous: boolean = false
 ) {
-  const fmt = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ` +
-    `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+  // Zerodha API expects IST (UTC+5:30) formatted timestamps
+  const fmt = (d: Date) => {
+    const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+    return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")} ` +
+      `${String(ist.getUTCHours()).padStart(2, "0")}:${String(ist.getUTCMinutes()).padStart(2, "0")}:${String(ist.getUTCSeconds()).padStart(2, "0")}`;
+  };
 
   const params = new URLSearchParams({
     from: fmt(from),

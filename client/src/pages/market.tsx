@@ -109,10 +109,32 @@ function TradingChart({ candles, liveTick, isLoading }: TradingChartProps) {
 
   const buildCandleData = useCallback((): CandlestickData[] => {
     const seen = new Set<number>();
-    return candles
-      .map(c => ({ time: toUnixSec(c.timestamp) as any, open: c.open, high: c.high, low: c.low, close: c.close }))
+    const sorted = candles
+      .map(c => ({
+        time: toUnixSec(c.timestamp) as any,
+        open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close),
+      }))
       .filter(c => { if (seen.has(c.time)) return false; seen.add(c.time); return true; })
       .sort((a, b) => a.time - b.time);
+
+    // Yahoo Finance returns today's incomplete bars with the same session-level open/high/low
+    // for every 5-minute bar. Detect runs where open+high+low are identical and collapse
+    // them into a single candle (the latest close) to avoid solid-block visual artifacts.
+    const result: typeof sorted = [];
+    for (const c of sorted) {
+      const prev = result[result.length - 1];
+      if (
+        prev &&
+        Math.abs(prev.open - c.open) < 0.01 &&
+        Math.abs(prev.high - c.high) < 0.01 &&
+        Math.abs(prev.low - c.low) < 0.01
+      ) {
+        result[result.length - 1] = c; // replace with latest (most recent close)
+      } else {
+        result.push(c);
+      }
+    }
+    return result;
   }, [candles]);
 
   const buildVolumeData = useCallback((): HistogramData[] => {

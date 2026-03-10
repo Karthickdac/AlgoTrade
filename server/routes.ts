@@ -1087,8 +1087,9 @@ export async function registerRoutes(
 
   async function fetchAndStoreMarketData(userId: string, apiKey: string, accessToken: string) {
     const now = new Date();
-    const todayStart = new Date(now); todayStart.setHours(9, 15, 0, 0);
-    const todayEnd = new Date(now);   todayEnd.setHours(15, 30, 0, 0);
+    // Use a 5-day lookback in UTC; Zerodha fmt() converts to IST internally
+    const fiveDaysAgo = new Date(now); fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
+    const todayEnd = now;
     const yearAgo = new Date(now);    yearAgo.setFullYear(yearAgo.getFullYear() - 1);
 
     const quoteKeys = TRACKED_INSTRUMENTS.map(i => i.quoteKey);
@@ -1120,7 +1121,7 @@ export async function registerRoutes(
       for (const tfInterval of intradayIntervals) {
         try {
           const candles = await zerodha.getHistoricalData(
-            apiKey, accessToken, instr.token, tfInterval, todayStart, todayEnd
+            apiKey, accessToken, instr.token, tfInterval, fiveDaysAgo, todayEnd
           );
           const rows = candles.map(([ts, o, h, l, c, vol, oi]) => ({
             symbol: instr.symbol,
