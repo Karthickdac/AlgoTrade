@@ -11,7 +11,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Plus, Trash2, Plug, CheckCircle2, XCircle, ExternalLink,
-  Wallet, Copy, Info, ArrowRight, RefreshCw, LogIn, KeyRound,
+  Wallet, Copy, Info, ArrowRight, RefreshCw, KeyRound,
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -263,7 +263,7 @@ function ConnectDialog({ conn, broker }: { conn: BrokerConnection; broker?: Supp
   );
 }
 
-function PasteTokenDialog({ conn, broker }: { conn: BrokerConnection; broker?: SupportedBroker }) {
+function PasteTokenDialog({ conn, broker, isActive }: { conn: BrokerConnection; broker?: SupportedBroker; isActive?: boolean }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
@@ -291,17 +291,18 @@ function PasteTokenDialog({ conn, broker }: { conn: BrokerConnection; broker?: S
       <DialogTrigger asChild>
         <Button
           size="sm"
-          variant={conn.isActive ? "outline" : "default"}
+          variant={isActive ? "outline" : "default"}
           data-testid={`button-paste-token-${conn.id}`}
         >
-          <KeyRound className="w-3.5 h-3.5 mr-1.5" /> Paste Token
+          <KeyRound className="w-3.5 h-3.5 mr-1.5" />
+          {isActive ? "Re-connect" : "Connect"}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Paste Zerodha Access Token</DialogTitle>
+          <DialogTitle>{isActive ? "Re-connect Zerodha" : "Connect Zerodha"}</DialogTitle>
           <DialogDescription>
-            After Zerodha login, look at your browser's address bar — the <strong>request_token</strong> is in the URL even if the page shows an error.
+            Login to Zerodha below, then copy the <strong>request_token</strong> from the browser URL bar and paste it here to connect.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 pt-1">
@@ -382,15 +383,6 @@ export default function BrokersPage() {
     queryKey: ["/api/broker/margins"],
     enabled: connections.some(c => c.isActive),
     retry: false,
-  });
-
-  const loginMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await apiRequest("GET", `/api/brokers/${id}/login-url`);
-      return res.json();
-    },
-    onSuccess: ({ loginUrl }) => { window.location.href = loginUrl; },
-    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
@@ -519,19 +511,7 @@ export default function BrokersPage() {
 
                     <div className="flex items-center gap-2 flex-wrap justify-end">
                       {isOAuth ? (
-                        <>
-                          <Button
-                            size="sm"
-                            variant={conn.isActive ? "outline" : "default"}
-                            onClick={() => loginMutation.mutate(conn.id)}
-                            disabled={loginMutation.isPending}
-                            data-testid={`button-login-${conn.id}`}
-                          >
-                            <LogIn className="w-3.5 h-3.5 mr-1.5" />
-                            {conn.isActive ? "Re-login" : "Login"}
-                          </Button>
-                          <PasteTokenDialog conn={conn} broker={info} />
-                        </>
+                        <PasteTokenDialog conn={conn} broker={info} isActive={conn.isActive} />
                       ) : (
                         <ConnectDialog conn={conn} broker={info} />
                       )}
