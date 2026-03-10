@@ -20,6 +20,7 @@ import MarketPage from "@/pages/market";
 import BacktestPage from "@/pages/backtest";
 import LiveTradePage from "@/pages/live-trade";
 import PortfolioPage from "@/pages/portfolio";
+import OrdersPage from "@/pages/orders";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function Router() {
@@ -36,6 +37,7 @@ function Router() {
       <Route path="/backtest" component={BacktestPage} />
       <Route path="/live-trade" component={LiveTradePage} />
       <Route path="/portfolio" component={PortfolioPage} />
+      <Route path="/orders" component={OrdersPage} />
       <Route component={NotFound} />
     </Switch>
   );

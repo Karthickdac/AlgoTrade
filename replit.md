@@ -77,5 +77,20 @@ Live market data streams from NSE (via Yahoo Finance) or Zerodha:
 - **Intervals stored**: minute, 5min, 15min, 60min, day
 - **Pruning**: Data older than 7 days is automatically removed every 6 hours
 
+## Orders & Watchlist Module
+- `/orders` page: split layout — watchlist panel (left) + order form + today's orders table (right)
+- Watchlist: add any NSE/NFO/BSE/MCX/CDS/BFO symbol, shows live LTP + % change (auto-refresh every 5s)
+- Click any watchlist row to pre-fill the order form with symbol + LTP
+- Order form: symbol, exchange, order type (MARKET/LIMIT/SL/SL-M), product (MIS/NRML/CNC), quantity, price, trigger price
+- BUY / SELL buttons post directly to Zerodha via `/api/zerodha/orders`
+- Today's orders table: time, symbol, type, side, product, qty, price, avg price, status, cancel button
+- Watchlist quotes endpoint: `/api/watchlist/quotes` — fetches LTP from Zerodha for all watchlist items
+
+## API Endpoints
+- `GET /api/watchlist` - List watchlist items
+- `POST /api/watchlist` - Add symbol to watchlist
+- `DELETE /api/watchlist/:id` - Remove from watchlist
+- `GET /api/watchlist/quotes` - Live LTP + change for all watchlist items
+
 ## Database
-PostgreSQL with tables: users, broker_connections, strategies, trades, risk_settings, alerts, market_data (OHLC candles + live quotes), backtests (results with equity curve + trade log as JSONB)
+PostgreSQL with tables: users, broker_connections, strategies, trades, risk_settings, alerts, market_data (OHLC candles + live quotes), backtests (results with equity curve + trade log as JSONB), watchlist (user watchlist with symbol + exchange)

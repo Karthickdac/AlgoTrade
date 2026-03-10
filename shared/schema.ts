@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, real, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, real, jsonb, uniqueIndex, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -119,6 +119,22 @@ export const backtests = pgTable("backtests", {
   equityCurve: jsonb("equity_curve").$type<any[]>().default([]),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+export const watchlist = pgTable("watchlist", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  tradingsymbol: text("tradingsymbol").notNull(),
+  exchange: text("exchange").notNull().default("NFO"),
+  label: text("label"),
+  addedAt: timestamp("added_at").notNull().defaultNow(),
+}, (t) => ({ uniq: unique().on(t.userId, t.tradingsymbol, t.exchange) }));
+
+export const insertWatchlistSchema = createInsertSchema(watchlist).pick({
+  tradingsymbol: true, exchange: true, label: true,
+}).partial({ label: true });
+
+export type WatchlistItem = typeof watchlist.$inferSelect;
+export type InsertWatchlist = z.infer<typeof insertWatchlistSchema>;
 
 export const insertBacktestSchema = createInsertSchema(backtests).pick({
   strategyId: true,

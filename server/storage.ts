@@ -1,13 +1,14 @@
 import { eq, desc, and, gte, lt } from "drizzle-orm";
 import { db } from "./db";
 import {
-  users, brokerConnections, strategies, trades, riskSettings, alerts, marketData, backtests,
+  users, brokerConnections, strategies, trades, riskSettings, alerts, marketData, backtests, watchlist,
   type User, type InsertUser,
   type BrokerConnection, type InsertBroker,
   type Strategy, type InsertStrategy,
   type Trade, type InsertTrade,
   type RiskSettings, type InsertRiskSettings,
   type Alert, type MarketData, type Backtest,
+  type WatchlistItem, type InsertWatchlist,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -50,6 +51,10 @@ export interface IStorage {
   getBacktests(userId: string): Promise<Backtest[]>;
   getBacktest(id: string, userId: string): Promise<Backtest | undefined>;
   deleteBacktest(id: string, userId: string): Promise<void>;
+
+  getWatchlist(userId: string): Promise<WatchlistItem[]>;
+  addToWatchlist(userId: string, data: InsertWatchlist): Promise<WatchlistItem>;
+  removeFromWatchlist(id: string, userId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -242,6 +247,29 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBacktest(id: string, userId: string): Promise<void> {
     await db.delete(backtests).where(and(eq(backtests.id, id), eq(backtests.userId, userId)));
+  }
+
+  async getWatchlist(userId: string): Promise<WatchlistItem[]> {
+    return db.select().from(watchlist)
+      .where(eq(watchlist.userId, userId))
+      .orderBy(watchlist.addedAt);
+  }
+
+  async addToWatchlist(userId: string, data: InsertWatchlist): Promise<WatchlistItem> {
+    const [item] = await db.insert(watchlist)
+      .values({ ...data, userId })
+      .onConflictDoNothing()
+      .returning();
+    if (!item) {
+      const [existing] = await db.select().from(watchlist)
+        .where(and(eq(watchlist.userId, userId), eq(watchlist.tradingsymbol, data.tradingsymbol), eq(watchlist.exchange, data.exchange)));
+      return existing;
+    }
+    return item;
+  }
+
+  async removeFromWatchlist(id: string, userId: string): Promise<void> {
+    await db.delete(watchlist).where(and(eq(watchlist.id, id), eq(watchlist.userId, userId)));
   }
 }
 

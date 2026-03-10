@@ -392,6 +392,65 @@ export async function registerRoutes(
     }
   });
 
+  // ── WATCHLIST ──────────────────────────────────────────────
+  app.get("/api/watchlist", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const items = await storage.getWatchlist(user.id);
+    res.json(items);
+  });
+
+  app.post("/api/watchlist", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const { tradingsymbol, exchange, label } = req.body;
+    if (!tradingsymbol || !exchange) return res.status(400).json({ message: "tradingsymbol and exchange are required" });
+    const item = await storage.addToWatchlist(user.id, {
+      tradingsymbol: tradingsymbol.toUpperCase().trim(),
+      exchange: exchange.toUpperCase().trim(),
+      label: label || null,
+    });
+    res.json(item);
+  });
+
+  app.delete("/api/watchlist/:id", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    await storage.removeFromWatchlist(req.params.id, user.id);
+    res.json({ success: true });
+  });
+
+  app.get("/api/watchlist/quotes", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const items = await storage.getWatchlist(user.id);
+    if (items.length === 0) return res.json([]);
+    const conn = await getActiveZerodhaConnection(user.id);
+    if (!conn) {
+      return res.json(items.map(i => ({ ...i, ltp: null, change: null, changePct: null, high: null, low: null, open: null })));
+    }
+    try {
+      const instruments = items.map(i => `${i.exchange}:${i.tradingsymbol}`);
+      const ltpData = await zerodha.getLTP(conn.apiKey, conn.accessToken!, instruments);
+      const quotes = items.map(i => {
+        const key = `${i.exchange}:${i.tradingsymbol}`;
+        const q = ltpData[key] || {};
+        const ltp = q.last_price ?? null;
+        const close = q.ohlc?.close ?? null;
+        const change = (ltp != null && close != null) ? ltp - close : null;
+        const changePct = (change != null && close != null && close !== 0) ? (change / close) * 100 : null;
+        return {
+          ...i,
+          ltp,
+          change,
+          changePct,
+          open: q.ohlc?.open ?? null,
+          high: q.ohlc?.high ?? null,
+          low: q.ohlc?.low ?? null,
+        };
+      });
+      res.json(quotes);
+    } catch (err: any) {
+      res.json(items.map(i => ({ ...i, ltp: null, change: null, changePct: null })));
+    }
+  });
+
   async function getActiveBrokerAdapter(userId: string) {
     const conns = await storage.getBrokerConnections(userId);
     const active = conns.find(c => c.isActive && c.accessToken);

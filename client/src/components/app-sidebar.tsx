@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, TrendingUp, Plug, ShieldCheck, History,
   Bell, CreditCard, LogOut, Sun, Moon, Bot, CandlestickChart, FlaskConical,
-  Activity, Wallet,
+  Activity, Wallet, BookOpen,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 const mainItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard, adminOnly: false },
   { title: "Live Trade", url: "/live-trade", icon: Activity, adminOnly: false },
+  { title: "Orders", url: "/orders", icon: BookOpen, adminOnly: false },
   { title: "Portfolio", url: "/portfolio", icon: Wallet, adminOnly: false },
   { title: "Charts", url: "/market", icon: CandlestickChart, adminOnly: false },
   { title: "Strategies", url: "/strategies", icon: TrendingUp, adminOnly: false },
