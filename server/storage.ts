@@ -194,7 +194,7 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(marketData)
       .where(and(...conditions))
       .orderBy(marketData.timestamp)
-      .limit(1000);
+      .limit(2000);
   }
 
   async getLatestQuotes(userId: string): Promise<MarketData[]> {

@@ -816,6 +816,8 @@ export async function registerRoutes(
       defaultFrom = new Date(now); defaultFrom.setDate(defaultFrom.getDate() - 30);
     } else if (iv === "15minute") {
       defaultFrom = new Date(now); defaultFrom.setDate(defaultFrom.getDate() - 7);
+    } else if (iv === "5minute" || iv === "minute") {
+      defaultFrom = new Date(now); defaultFrom.setDate(defaultFrom.getDate() - 5);
     } else {
       defaultFrom = new Date(now); defaultFrom.setHours(0, 0, 0, 0);
     }

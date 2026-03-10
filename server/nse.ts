@@ -19,8 +19,8 @@ const INTERVAL_MAP: Record<string, string> = {
 };
 
 const RANGE_MAP: Record<string, string> = {
-  minute:    "1d",
-  "5minute": "1d",
+  minute:    "5d",
+  "5minute": "5d",
   "15minute":"5d",
   "60minute":"1mo",
   day:       "1y",
