@@ -660,10 +660,11 @@ export async function registerRoutes(
       const openPositions = netPositions.filter((p: any) => p.quantity !== 0);
       const openPositionCount = openPositions.length;
 
-      // Realized P&L from positions closed today
-      const realisedPnl = netPositions.reduce((sum: number, p: any) => sum + (p.realised ?? 0), 0);
+      // P&L from positions closed today — Zerodha puts same-day closed P&L in `pnl`, not `realised`
+      const closedPositions = netPositions.filter((p: any) => p.quantity === 0);
+      const closedPnl = closedPositions.reduce((sum: number, p: any) => sum + (p.pnl ?? 0), 0);
 
-      // Unrealized P&L: fetch live LTP for open positions
+      // Live unrealized P&L: fetch fresh LTP for open positions
       let unrealisedPnl = 0;
       if (openPositions.length > 0) {
         try {
@@ -675,13 +676,12 @@ export async function registerRoutes(
             return sum + (livePrice - p.average_price) * p.quantity;
           }, 0);
         } catch {
-          // Fallback to cached unrealised from positions response
-          unrealisedPnl = openPositions.reduce((sum: number, p: any) => sum + (p.unrealised ?? p.pnl ?? 0), 0);
+          unrealisedPnl = openPositions.reduce((sum: number, p: any) => sum + (p.pnl ?? 0), 0);
         }
       }
 
-      // Consolidated today's P&L = live unrealized + all realized (closed trades)
-      const todayPnl = unrealisedPnl + realisedPnl;
+      // Consolidated today's P&L = live unrealized (open positions) + closed position P&L
+      const todayPnl = unrealisedPnl + closedPnl;
 
       const completedOrders = (orders || []).filter((o: any) => o.status === "COMPLETE");
       const totalTrades = completedOrders.length;

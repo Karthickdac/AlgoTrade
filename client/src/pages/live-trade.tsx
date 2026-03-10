@@ -338,8 +338,9 @@ function PositionsPanel({ brokerConnected, positions, dbTrades }: {
   const open = net.filter((p: any) => p.quantity !== 0);
   const closedToday = net.filter((p: any) => p.quantity === 0 && ((p.pnl || 0) !== 0 || (p.realised || 0) !== 0));
 
+  // Zerodha: closed same-day positions carry P&L in `pnl` field (not `realised`)
   const totalUnrealized = open.reduce((s: number, p: any) => s + (p.unrealised ?? p.pnl ?? 0), 0);
-  const totalRealized   = [...open, ...closedToday].reduce((s: number, p: any) => s + (p.realised ?? 0), 0);
+  const totalRealized   = closedToday.reduce((s: number, p: any) => s + (p.pnl ?? 0), 0);
   const totalPnl        = totalUnrealized + totalRealized;
 
   const r2 = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
@@ -571,7 +572,7 @@ function PositionsPanel({ brokerConnected, positions, dbTrades }: {
                   </thead>
                   <tbody>
                     {closedToday.map((pos: any, i: number) => {
-                      const real = pos.realised ?? pos.pnl ?? 0;
+                      const real = pos.pnl ?? 0;
                       return (
                         <tr key={i} className="border-b border-border/30 last:border-0 hover:bg-muted/20 transition-colors" data-testid={`row-closed-${i}`}>
                           <td className="py-2.5 px-4 font-medium">{pos.tradingsymbol}</td>
