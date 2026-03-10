@@ -11,8 +11,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Plus, Trash2, Plug, CheckCircle2, XCircle, ExternalLink,
-  Wallet, Copy, Info, ArrowRight, RefreshCw, LogIn,
+  Wallet, Copy, Info, ArrowRight, RefreshCw, LogIn, KeyRound,
 } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { BrokerConnection } from "@shared/schema";
@@ -262,6 +263,90 @@ function ConnectDialog({ conn, broker }: { conn: BrokerConnection; broker?: Supp
   );
 }
 
+function PasteTokenDialog({ conn, broker }: { conn: BrokerConnection; broker?: SupportedBroker }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [token, setToken] = useState("");
+
+  const loginUrl = `https://kite.zerodha.com/connect/login?api_key=${conn.apiKey}&v=3`;
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/brokers/${conn.id}/manual-token`, { accessToken: token.trim() });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/brokers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/broker/margins"] });
+      toast({ title: `Connected${data.userName ? ` as ${data.userName}` : ""}!`, description: "Access token verified and saved." });
+      setOpen(false);
+      setToken("");
+    },
+    onError: (err: any) => toast({ title: "Token invalid", description: err.message, variant: "destructive" }),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline" data-testid={`button-paste-token-${conn.id}`}>
+          <KeyRound className="w-3.5 h-3.5 mr-1.5" /> Paste Token
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Paste Zerodha Access Token</DialogTitle>
+          <DialogDescription>
+            Use this if OAuth login is not working. Get a fresh token by logging in manually.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 pt-1">
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-400 space-y-2">
+            <p className="font-semibold">How to get your access token:</p>
+            <ol className="list-decimal list-inside space-y-1 text-amber-300/80">
+              <li>Open the link below in your browser</li>
+              <li>Login with your Zerodha credentials</li>
+              <li>After login, copy the <code className="bg-amber-500/20 px-1 rounded">request_token</code> from the URL</li>
+              <li>Paste it in the field below — we'll exchange it for a fresh access token</li>
+            </ol>
+            <a
+              href={loginUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 text-amber-400 hover:underline font-medium mt-1"
+            >
+              <ExternalLink className="w-3 h-3" /> Open Zerodha Login
+            </a>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>Request Token (from redirect URL)</Label>
+            <Textarea
+              placeholder="Paste the request_token value from the URL after login..."
+              value={token}
+              onChange={e => setToken(e.target.value)}
+              className="font-mono text-xs h-20 resize-none"
+              data-testid="input-manual-token"
+            />
+            <p className="text-xs text-muted-foreground">
+              The URL looks like: <code className="text-[10px] bg-muted px-1 rounded">…/redirect?request_token=abc123&status=success</code>
+            </p>
+          </div>
+
+          <Button
+            className="w-full"
+            disabled={token.trim().length < 5 || saveMutation.isPending}
+            onClick={() => saveMutation.mutate()}
+            data-testid="button-submit-token"
+          >
+            {saveMutation.isPending ? "Verifying & saving…" : "Exchange & Save Token"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function BrokersPage() {
   const { toast } = useToast();
 
@@ -429,16 +514,19 @@ export default function BrokersPage() {
 
                     <div className="flex items-center gap-2 flex-wrap justify-end">
                       {isOAuth ? (
-                        <Button
-                          size="sm"
-                          variant={conn.isActive ? "outline" : "default"}
-                          onClick={() => loginMutation.mutate(conn.id)}
-                          disabled={loginMutation.isPending}
-                          data-testid={`button-login-${conn.id}`}
-                        >
-                          <LogIn className="w-3.5 h-3.5 mr-1.5" />
-                          {conn.isActive ? "Re-login" : "Login"}
-                        </Button>
+                        <>
+                          <Button
+                            size="sm"
+                            variant={conn.isActive ? "outline" : "default"}
+                            onClick={() => loginMutation.mutate(conn.id)}
+                            disabled={loginMutation.isPending}
+                            data-testid={`button-login-${conn.id}`}
+                          >
+                            <LogIn className="w-3.5 h-3.5 mr-1.5" />
+                            {conn.isActive ? "Re-login" : "Login"}
+                          </Button>
+                          <PasteTokenDialog conn={conn} broker={info} />
+                        </>
                       ) : (
                         <ConnectDialog conn={conn} broker={info} />
                       )}

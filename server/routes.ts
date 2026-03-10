@@ -238,6 +238,29 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/brokers/:id/manual-token", requireAuth, async (req, res) => {
+    const user = req.user as any;
+    const conn = await storage.getBrokerConnectionRaw(req.params.id, user.id);
+    if (!conn) return res.status(404).json({ message: "Not found" });
+    const { accessToken } = req.body;
+    if (!accessToken || typeof accessToken !== "string" || accessToken.trim().length < 10) {
+      return res.status(400).json({ message: "Invalid access token" });
+    }
+    try {
+      const profile = await zerodha.getProfile(conn.apiKey, accessToken.trim());
+      await storage.updateBrokerConnection(conn.id, user.id, {
+        accessToken: accessToken.trim(),
+        isActive: true,
+        lastConnected: new Date(),
+      });
+      console.log(`[zerodha] Manual token saved for user ${user.id} (${profile?.user_name ?? "unknown"})`);
+      res.json({ message: "Token saved", userName: profile?.user_name });
+    } catch (err: any) {
+      console.error("[zerodha] Manual token validation failed:", err.message);
+      res.status(400).json({ message: `Token rejected by Zerodha: ${err.message}` });
+    }
+  });
+
   app.get("/api/zerodha/margins", requireAuth, async (req, res) => {
     const user = req.user as any;
     const conn = await getActiveZerodhaConnection(user.id);
