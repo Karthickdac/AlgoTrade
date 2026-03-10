@@ -660,24 +660,28 @@ export async function registerRoutes(
       const openPositions = netPositions.filter((p: any) => p.quantity !== 0);
       const openPositionCount = openPositions.length;
 
-      // Fetch live LTP for open positions to compute real-time P&L
-      let todayPnl = 0;
+      // Realized P&L from positions closed today
+      const realisedPnl = netPositions.reduce((sum: number, p: any) => sum + (p.realised ?? 0), 0);
+
+      // Unrealized P&L: fetch live LTP for open positions
+      let unrealisedPnl = 0;
       if (openPositions.length > 0) {
         try {
           const instruments = openPositions.map((p: any) => `${p.exchange}:${p.tradingsymbol}`);
           const ltpData = await zerodha.getLTP(conn.apiKey, conn.accessToken!, instruments);
-          todayPnl = openPositions.reduce((sum: number, p: any) => {
+          unrealisedPnl = openPositions.reduce((sum: number, p: any) => {
             const key = `${p.exchange}:${p.tradingsymbol}`;
             const livePrice = ltpData[key]?.last_price ?? p.last_price ?? p.average_price;
             return sum + (livePrice - p.average_price) * p.quantity;
           }, 0);
         } catch {
-          // Fallback to cached P&L from positions response
-          todayPnl = netPositions.reduce((sum: number, p: any) => sum + (p.pnl || 0), 0);
+          // Fallback to cached unrealised from positions response
+          unrealisedPnl = openPositions.reduce((sum: number, p: any) => sum + (p.unrealised ?? p.pnl ?? 0), 0);
         }
-      } else {
-        todayPnl = netPositions.reduce((sum: number, p: any) => sum + (p.pnl || 0), 0);
       }
+
+      // Consolidated today's P&L = live unrealized + all realized (closed trades)
+      const todayPnl = unrealisedPnl + realisedPnl;
 
       const completedOrders = (orders || []).filter((o: any) => o.status === "COMPLETE");
       const totalTrades = completedOrders.length;
