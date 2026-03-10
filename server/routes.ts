@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import { randomBytes } from "crypto";
 import { storage } from "./storage";
 import { setupAuth, requireAuth, requireAdmin } from "./auth";
-import { insertBrokerSchema, insertRiskSettingsSchema } from "@shared/schema";
+import { insertBrokerSchema, insertRiskSettingsSchema, type BrokerConnection } from "@shared/schema";
 import { z } from "zod";
 import * as zerodha from "./zerodha";
 import { TRACKED_INSTRUMENTS } from "./zerodha";
@@ -183,6 +183,9 @@ export async function registerRoutes(
     (req.session as any).zerodhaOAuthState = statePayload;
 
     const loginUrl = zerodha.getLoginUrl(conn.apiKey);
+
+    await new Promise<void>((resolve) => req.session.save(() => resolve()));
+
     res.json({ loginUrl, brokerId: conn.id });
   });
 
@@ -196,15 +199,22 @@ export async function registerRoutes(
       return res.redirect("/brokers?broker_error=not_authenticated");
     }
 
-    const savedState = (req.session as any).zerodhaOAuthState;
-    if (!savedState) {
-      return res.redirect("/brokers?broker_error=invalid_state");
-    }
-    delete (req.session as any).zerodhaOAuthState;
-
-    const brokerId = savedState.split(":")[0];
     const user = req.user as any;
-    const rawConn = await storage.getBrokerConnectionRaw(brokerId, user.id);
+
+    let rawConn: BrokerConnection | undefined;
+
+    const savedState = (req.session as any).zerodhaOAuthState;
+    if (savedState) {
+      delete (req.session as any).zerodhaOAuthState;
+      const brokerId = savedState.split(":")[0];
+      rawConn = await storage.getBrokerConnectionRaw(brokerId, user.id);
+    }
+
+    if (!rawConn) {
+      const allConns = await storage.getBrokerConnections(user.id);
+      rawConn = allConns.find(c => c.broker === "zerodha") as BrokerConnection | undefined;
+    }
+
     if (!rawConn) {
       return res.redirect("/brokers?broker_error=no_broker");
     }
@@ -220,6 +230,7 @@ export async function registerRoutes(
         isActive: true,
         lastConnected: new Date(),
       });
+      console.log(`[zerodha] Access token refreshed for user ${user.id}`);
       return res.redirect("/brokers?connected=true");
     } catch (err: any) {
       console.error("Zerodha token exchange error:", err.message);
