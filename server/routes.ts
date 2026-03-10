@@ -109,6 +109,22 @@ export async function registerRoutes(
 ): Promise<Server> {
   setupAuth(app);
 
+  // Public endpoint — no auth required for landing page ticker
+  app.get("/api/public/ticks", async (_req, res) => {
+    try {
+      const ticks = await nse.getNseIndexTicks();
+      const DISPLAY: Record<string, string> = { "NIFTY BANK": "BANK NIFTY" };
+      res.json(ticks.map(t => ({
+        name: DISPLAY[t.symbol] ?? t.symbol,
+        price: t.ltp,
+        change: t.changePct,
+        up: t.changePct >= 0,
+      })));
+    } catch {
+      res.json([]);
+    }
+  });
+
   app.get("/api/brokers/supported", (_req, res) => {
     res.json(SUPPORTED_BROKERS);
   });

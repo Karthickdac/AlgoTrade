@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,14 +19,16 @@ const EQUITY_DEMO = [
   653000, 667000, 663000, 679000, 692000, 706000, 718000, 726000,
 ].map((v, i) => ({ v, i }));
 
-const TICKER_ITEMS = [
-  { name: "NIFTY 50",   price: "22,526.65", change: "+0.43%", up: true  },
-  { name: "BANK NIFTY", price: "48,134.20", change: "+0.61%", up: true  },
-  { name: "NIFTY IT",   price: "36,412.85", change: "-0.17%", up: false },
-  { name: "NIFTY MIDCAP", price: "47,980.00", change: "+0.29%", up: true },
-  { name: "INDIA VIX",  price: "13.42",     change: "-2.10%", up: false },
-  { name: "USD/INR",    price: "83.52",     change: "+0.05%", up: true  },
+const STATIC_TICKER = [
+  { name: "INDIA VIX",  price: null, change: null, up: false },
+  { name: "USD/INR",    price: null, change: null, up: true  },
 ];
+
+interface TickerItem { name: string; price: string; change: string; up: boolean; }
+
+function fmt(v: number, decimals = 2) {
+  return v.toLocaleString("en-IN", { maximumFractionDigits: decimals, minimumFractionDigits: decimals });
+}
 
 const FEATURES = [
   { icon: Brain,       title: "AI Prediction",     desc: "ML-based directional bias on price + OI data" },
@@ -43,6 +45,36 @@ export default function AuthPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [loginData,    setLoginData]    = useState({ username: "", password: "" });
   const [registerData, setRegisterData] = useState({ username: "", password: "", email: "" });
+  const [liveTicks, setLiveTicks] = useState<TickerItem[]>([]);
+
+  useEffect(() => {
+    const fetchTicks = async () => {
+      try {
+        const res = await fetch("/api/public/ticks");
+        if (!res.ok) return;
+        const data: { name: string; price: number; change: number; up: boolean }[] = await res.json();
+        if (data.length === 0) return;
+        setLiveTicks(data.map(t => ({
+          name: t.name,
+          price: fmt(t.price),
+          change: `${t.up ? "+" : ""}${fmt(Math.abs(t.change))}%`,
+          up: t.up,
+        })));
+      } catch { /* silently keep stale */ }
+    };
+    fetchTicks();
+    const id = setInterval(fetchTicks, 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  const FALLBACK_TICKER: TickerItem[] = [
+    { name: "NIFTY 50",    price: "—",  change: "—",     up: true  },
+    { name: "BANK NIFTY",  price: "—",  change: "—",     up: true  },
+    { name: "INDIA VIX",   price: "—",  change: "—",     up: false },
+    { name: "USD/INR",     price: "—",  change: "—",     up: true  },
+  ];
+  const tickerItems: TickerItem[] = liveTicks.length > 0 ? liveTicks : FALLBACK_TICKER;
+  const tickerRow = [...tickerItems, ...tickerItems, ...tickerItems];
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,8 +91,6 @@ export default function AuthPage() {
     catch (err: any) { toast({ title: "Registration failed", description: err.message, variant: "destructive" }); }
     finally { setIsLoading(false); }
   };
-
-  const tickerRow = [...TICKER_ITEMS, ...TICKER_ITEMS];
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-background overflow-auto">

@@ -6,8 +6,17 @@ const FETCH_HEADERS = {
 };
 
 const SYMBOL_MAP: Record<string, { yahoo: string; exchange: string }> = {
-  "NIFTY 50":   { yahoo: "^NSEI",    exchange: "NSE" },
-  "NIFTY BANK": { yahoo: "^NSEBANK", exchange: "NSE" },
+  "NIFTY 50":      { yahoo: "^NSEI",        exchange: "NSE" },
+  "NIFTY BANK":    { yahoo: "^NSEBANK",     exchange: "NSE" },
+  "NIFTY IT":      { yahoo: "^CNXIT",       exchange: "NSE" },
+  "NIFTY MIDCAP":  { yahoo: "^NSMIDCP",     exchange: "NSE" },
+  "INDIA VIX":     { yahoo: "^INDIAVIX",    exchange: "NSE" },
+  "SENSEX":        { yahoo: "^BSESN",       exchange: "BSE" },
+};
+
+// Display aliases for the public ticker (no functional impact on trading logic)
+const TICKER_DISPLAY_NAME: Record<string, string> = {
+  "NIFTY BANK": "BANK NIFTY",
 };
 
 const INTERVAL_MAP: Record<string, string> = {
