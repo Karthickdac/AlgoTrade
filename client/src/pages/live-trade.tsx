@@ -6,8 +6,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Activity, TrendingUp, TrendingDown, Zap, Plug,
   ArrowUpRight, ArrowDownRight, RefreshCw, Circle,
-  Bot, Clock, AlertCircle,
+  Bot, Clock, AlertCircle, ChevronDown, ChevronUp,
+  BarChart3, DollarSign, Layers,
 } from "lucide-react";
+import { useState as useLocalState } from "react";
 import { Link } from "wouter";
 import type { Strategy, Trade } from "@shared/schema";
 
@@ -317,78 +319,324 @@ export default function LiveTradePage() {
         </Card>
       </div>
 
+      <PositionsPanel
+        brokerConnected={brokerConnected}
+        positions={positions}
+        dbTrades={dbTrades as Trade[]}
+      />
+    </div>
+  );
+}
+
+function PositionsPanel({ brokerConnected, positions, dbTrades }: {
+  brokerConnected: boolean;
+  positions: any;
+  dbTrades: Trade[];
+}) {
+  const [showClosed, setShowClosed] = useLocalState(false);
+  const net: any[] = positions?.net || [];
+  const open = net.filter((p: any) => p.quantity !== 0);
+  const closedToday = net.filter((p: any) => p.quantity === 0 && ((p.pnl || 0) !== 0 || (p.realised || 0) !== 0));
+
+  const totalUnrealized = open.reduce((s: number, p: any) => s + (p.unrealised ?? p.pnl ?? 0), 0);
+  const totalRealized   = [...open, ...closedToday].reduce((s: number, p: any) => s + (p.realised ?? 0), 0);
+  const totalPnl        = totalUnrealized + totalRealized;
+
+  const r2 = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+  const pColor = (n: number) => n >= 0 ? "text-emerald-500" : "text-red-500";
+  const pSign  = (n: number) => n >= 0 ? "+" : "−";
+
+  if (!brokerConnected) {
+    return (
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm flex items-center justify-between">
-            <span className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-primary" />
-              Open Positions
-            </span>
-            {!brokerConnected && (
-              <Link href="/brokers">
-                <Button size="sm" variant="outline" className="h-7 text-xs gap-1">
-                  <Plug className="w-3 h-3" /> Connect Broker
-                </Button>
-              </Link>
-            )}
+            <span className="flex items-center gap-2"><Layers className="w-4 h-4 text-primary" />Positions</span>
+            <Link href="/brokers">
+              <Button size="sm" variant="outline" className="h-7 text-xs gap-1">
+                <Plug className="w-3 h-3" /> Connect Broker
+              </Button>
+            </Link>
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {openPositions.length === 0 ? (
+          {dbTrades.filter(t => t.status === "open").length === 0 ? (
             <div className="text-center py-10 text-sm text-muted-foreground">
               <Activity className="w-8 h-8 mx-auto mb-2 opacity-30" />
-              {brokerConnected ? "No open positions at the moment." : "Connect broker to see live positions. Showing DB trades below."}
+              Connect a broker to see live positions.
+            </div>
+          ) : (
+            <DbPositionsTable trades={dbTrades.filter(t => t.status === "open")} />
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Summary bar */}
+      <div className="grid grid-cols-3 gap-3">
+        <Card className="hover-elevate">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <BarChart3 className="w-3.5 h-3.5 text-muted-foreground" />
+              <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">Unrealized P&L</p>
+            </div>
+            <p className={`text-xl font-bold tabular-nums ${pColor(totalUnrealized)}`} data-testid="text-unrealized-pnl">
+              {pSign(totalUnrealized)}₹{r2(Math.abs(totalUnrealized))}
+            </p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">{open.length} open position{open.length !== 1 ? "s" : ""}</p>
+          </CardContent>
+        </Card>
+        <Card className="hover-elevate">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <DollarSign className="w-3.5 h-3.5 text-muted-foreground" />
+              <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">Realized P&L</p>
+            </div>
+            <p className={`text-xl font-bold tabular-nums ${pColor(totalRealized)}`} data-testid="text-realized-pnl">
+              {pSign(totalRealized)}₹{r2(Math.abs(totalRealized))}
+            </p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">{closedToday.length} closed today</p>
+          </CardContent>
+        </Card>
+        <Card className="hover-elevate">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <Zap className="w-3.5 h-3.5 text-muted-foreground" />
+              <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">Net Day P&L</p>
+            </div>
+            <p className={`text-xl font-bold tabular-nums ${pColor(totalPnl)}`} data-testid="text-net-pnl">
+              {pSign(totalPnl)}₹{r2(Math.abs(totalPnl))}
+            </p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">Realized + Unrealized</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Open positions */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm flex items-center gap-2">
+            <Circle className="w-2 h-2 fill-emerald-400 text-emerald-400 animate-pulse" />
+            Open Positions
+            {open.length > 0 && (
+              <Badge className="ml-1 bg-emerald-500/15 text-emerald-400 border-emerald-500/30 text-[10px]">{open.length}</Badge>
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          {open.length === 0 ? (
+            <div className="text-center py-10 text-sm text-muted-foreground px-4">
+              <Activity className="w-8 h-8 mx-auto mb-2 opacity-30" />
+              No open positions at the moment.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="text-left py-2 px-3">Instrument</th>
-                    <th className="text-left py-2 px-3">Side</th>
-                    <th className="text-right py-2 px-3">Qty</th>
-                    <th className="text-right py-2 px-3">Entry Price</th>
-                    <th className="text-right py-2 px-3">LTP / Exit</th>
-                    <th className="text-right py-2 px-3">P&L</th>
-                    <th className="text-left py-2 px-3">Status</th>
+                  <tr className="border-b border-border/60 text-muted-foreground bg-muted/20">
+                    <th className="text-left py-2.5 px-4 font-medium">Instrument</th>
+                    <th className="text-center py-2.5 px-2 font-medium">Exch</th>
+                    <th className="text-center py-2.5 px-2 font-medium">Product</th>
+                    <th className="text-center py-2.5 px-2 font-medium">Side</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Net Qty</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Day Qty</th>
+                    <th className="text-right py-2.5 px-3 font-medium">O/N Qty</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Avg Buy</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Avg Sell</th>
+                    <th className="text-right py-2.5 px-3 font-medium">LTP</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Cur. Value</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Unrealized</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Realized</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Total P&L</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {openPositions.map((pos: any, i: number) => {
-                    const isBroker = brokerConnected;
-                    const instrument = isBroker ? pos.tradingsymbol : pos.instrument;
-                    const side = isBroker ? (pos.quantity > 0 ? "BUY" : "SELL") : pos.side?.toUpperCase();
-                    const qty = isBroker ? Math.abs(pos.quantity) : pos.quantity;
-                    const entry = isBroker ? pos.average_price : pos.entryPrice;
-                    const ltp = isBroker ? pos.last_price : pos.exitPrice;
-                    const pnl = isBroker ? (pos.pnl || 0) : (pos.pnl || 0);
-                    const pnlPos = pnl >= 0;
+                  {open.map((pos: any, i: number) => {
+                    const side = pos.quantity > 0 ? "BUY" : "SELL";
+                    const netQty = Math.abs(pos.quantity);
+                    const dayQty = Math.abs(pos.day_quantity ?? pos.quantity);
+                    const onQty  = Math.abs(pos.overnight_quantity ?? 0);
+                    const avgBuy  = pos.buy_price ?? pos.average_price ?? 0;
+                    const avgSell = pos.sell_price ?? 0;
+                    const ltp     = pos.last_price ?? 0;
+                    const value   = pos.value ?? (ltp * netQty * (pos.multiplier ?? 1));
+                    const unreal  = pos.unrealised ?? pos.pnl ?? 0;
+                    const real    = pos.realised ?? 0;
+                    const total   = unreal + real;
                     return (
-                      <tr key={i} className="border-b border-border/40 last:border-0 hover:bg-muted/20 transition-colors" data-testid={`row-position-${i}`}>
-                        <td className="py-2.5 px-3 font-medium">{instrument}</td>
-                        <td className="py-2.5 px-3">
-                          <Badge variant={side === "BUY" ? "default" : "secondary"} className="text-[10px] px-1.5">
-                            {side}
-                          </Badge>
+                      <tr key={i} className={`border-b border-border/30 last:border-0 transition-colors hover:bg-muted/20 ${
+                        side === "BUY" ? "border-l-2 border-l-emerald-500/40" : "border-l-2 border-l-red-500/40"
+                      }`} data-testid={`row-position-${i}`}>
+                        <td className="py-3 px-4">
+                          <p className="font-semibold text-foreground">{pos.tradingsymbol}</p>
                         </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums">{qty}</td>
-                        <td className="py-2.5 px-3 text-right tabular-nums">₹{(entry || 0).toLocaleString("en-IN")}</td>
-                        <td className="py-2.5 px-3 text-right tabular-nums">{ltp ? "₹" + ltp.toLocaleString("en-IN") : "—"}</td>
-                        <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${pnlPos ? "text-emerald-500" : "text-red-500"}`}>
-                          {pnlPos ? "+" : "−"}{fmt(pnl)}
+                        <td className="py-3 px-2 text-center">
+                          <Badge variant="outline" className="text-[9px] px-1 py-0">{pos.exchange}</Badge>
                         </td>
-                        <td className="py-2.5 px-3">
-                          <Badge variant="outline" className="text-[10px] px-1.5 text-emerald-400 border-emerald-500/30">Open</Badge>
+                        <td className="py-3 px-2 text-center">
+                          <Badge variant="secondary" className={`text-[9px] px-1 py-0 ${
+                            pos.product === "MIS" ? "bg-blue-500/15 text-blue-400 border-blue-500/20" :
+                            pos.product === "NRML" ? "bg-purple-500/15 text-purple-400 border-purple-500/20" :
+                            "bg-muted text-muted-foreground"
+                          }`}>{pos.product || "—"}</Badge>
+                        </td>
+                        <td className="py-3 px-2 text-center">
+                          <Badge className={`text-[9px] px-1.5 py-0 ${
+                            side === "BUY"
+                              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                              : "bg-red-500/20 text-red-400 border border-red-500/30"
+                          }`}>{side}</Badge>
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums font-semibold">{netQty}</td>
+                        <td className="py-3 px-3 text-right tabular-nums text-muted-foreground">{dayQty}</td>
+                        <td className="py-3 px-3 text-right tabular-nums text-muted-foreground">{onQty}</td>
+                        <td className="py-3 px-3 text-right tabular-nums">
+                          {avgBuy > 0 ? `₹${r2(avgBuy)}` : "—"}
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums">
+                          {avgSell > 0 ? `₹${r2(avgSell)}` : "—"}
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums font-medium">
+                          {ltp > 0 ? `₹${r2(ltp)}` : "—"}
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums">
+                          {value !== 0 ? `₹${r2(Math.abs(value))}` : "—"}
+                        </td>
+                        <td className={`py-3 px-3 text-right tabular-nums font-semibold ${pColor(unreal)}`}>
+                          {pSign(unreal)}₹{r2(Math.abs(unreal))}
+                        </td>
+                        <td className={`py-3 px-3 text-right tabular-nums ${pColor(real)}`}>
+                          {pSign(real)}₹{r2(Math.abs(real))}
+                        </td>
+                        <td className={`py-3 px-3 text-right tabular-nums font-bold ${pColor(total)}`}>
+                          {pSign(total)}₹{r2(Math.abs(total))}
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
+                {open.length > 1 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-border bg-muted/30">
+                      <td colSpan={11} className="py-2.5 px-4 text-xs font-semibold text-muted-foreground">Totals</td>
+                      <td className={`py-2.5 px-3 text-right tabular-nums text-xs font-bold ${pColor(totalUnrealized)}`}>
+                        {pSign(totalUnrealized)}₹{r2(Math.abs(totalUnrealized))}
+                      </td>
+                      <td className={`py-2.5 px-3 text-right tabular-nums text-xs font-bold ${pColor(totalRealized)}`}>
+                        {pSign(totalRealized)}₹{r2(Math.abs(totalRealized))}
+                      </td>
+                      <td className={`py-2.5 px-3 text-right tabular-nums text-xs font-bold ${pColor(totalPnl)}`}>
+                        {pSign(totalPnl)}₹{r2(Math.abs(totalPnl))}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           )}
         </CardContent>
       </Card>
+
+      {/* Closed today */}
+      {closedToday.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3 cursor-pointer" onClick={() => setShowClosed(v => !v)}>
+            <CardTitle className="text-sm flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-muted-foreground" />
+                Closed Today
+                <Badge variant="secondary" className="text-[10px]">{closedToday.length}</Badge>
+              </span>
+              {showClosed ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+            </CardTitle>
+          </CardHeader>
+          {showClosed && (
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 text-muted-foreground bg-muted/20">
+                      <th className="text-left py-2.5 px-4 font-medium">Instrument</th>
+                      <th className="text-center py-2.5 px-2 font-medium">Exch</th>
+                      <th className="text-center py-2.5 px-2 font-medium">Product</th>
+                      <th className="text-right py-2.5 px-3 font-medium">Buy Qty</th>
+                      <th className="text-right py-2.5 px-3 font-medium">Sell Qty</th>
+                      <th className="text-right py-2.5 px-3 font-medium">Avg Buy</th>
+                      <th className="text-right py-2.5 px-3 font-medium">Avg Sell</th>
+                      <th className="text-right py-2.5 px-3 font-medium">Realized P&L</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {closedToday.map((pos: any, i: number) => {
+                      const real = pos.realised ?? pos.pnl ?? 0;
+                      return (
+                        <tr key={i} className="border-b border-border/30 last:border-0 hover:bg-muted/20 transition-colors" data-testid={`row-closed-${i}`}>
+                          <td className="py-2.5 px-4 font-medium">{pos.tradingsymbol}</td>
+                          <td className="py-2.5 px-2 text-center">
+                            <Badge variant="outline" className="text-[9px] px-1 py-0">{pos.exchange}</Badge>
+                          </td>
+                          <td className="py-2.5 px-2 text-center">
+                            <Badge variant="secondary" className="text-[9px] px-1 py-0">{pos.product || "—"}</Badge>
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular-nums">{pos.buy_quantity ?? "—"}</td>
+                          <td className="py-2.5 px-3 text-right tabular-nums">{pos.sell_quantity ?? "—"}</td>
+                          <td className="py-2.5 px-3 text-right tabular-nums">{(pos.buy_price ?? 0) > 0 ? `₹${r2(pos.buy_price)}` : "—"}</td>
+                          <td className="py-2.5 px-3 text-right tabular-nums">{(pos.sell_price ?? 0) > 0 ? `₹${r2(pos.sell_price)}` : "—"}</td>
+                          <td className={`py-2.5 px-3 text-right tabular-nums font-bold ${pColor(real)}`}>
+                            {pSign(real)}₹{r2(Math.abs(real))}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function DbPositionsTable({ trades }: { trades: Trade[] }) {
+  const r2 = (n: number) => (n ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+  const pColor = (n: number) => n >= 0 ? "text-emerald-500" : "text-red-500";
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b border-border/60 text-muted-foreground bg-muted/20">
+            <th className="text-left py-2.5 px-4 font-medium">Instrument</th>
+            <th className="text-center py-2.5 px-2 font-medium">Side</th>
+            <th className="text-right py-2.5 px-3 font-medium">Qty</th>
+            <th className="text-right py-2.5 px-3 font-medium">Entry Price</th>
+            <th className="text-right py-2.5 px-3 font-medium">Strategy</th>
+            <th className="text-right py-2.5 px-3 font-medium">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {trades.map((t: any, i: number) => (
+            <tr key={i} className="border-b border-border/30 last:border-0 hover:bg-muted/20" data-testid={`row-dbtrade-${i}`}>
+              <td className="py-2.5 px-4 font-medium">{t.instrument}</td>
+              <td className="py-2.5 px-2 text-center">
+                <Badge className={`text-[9px] px-1.5 ${t.side === "buy" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-red-500/20 text-red-400 border border-red-500/30"}`}>
+                  {t.side?.toUpperCase()}
+                </Badge>
+              </td>
+              <td className="py-2.5 px-3 text-right tabular-nums">{t.quantity}</td>
+              <td className="py-2.5 px-3 text-right tabular-nums">₹{r2(t.entryPrice)}</td>
+              <td className="py-2.5 px-3 text-right text-muted-foreground">{t.strategyName || "—"}</td>
+              <td className="py-2.5 px-3 text-right">
+                <Badge variant="outline" className="text-[9px] text-emerald-400 border-emerald-500/30">Open</Badge>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
