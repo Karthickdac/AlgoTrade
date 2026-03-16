@@ -13,9 +13,38 @@ import {
   BookOpen, Plus, Trash2, TrendingUp, TrendingDown,
   ArrowUpRight, ArrowDownRight, RefreshCw, Circle,
   ShoppingCart, Activity, Clock, CheckCircle2, XCircle,
-  AlertCircle, Loader2, Search,
+  AlertCircle, Loader2, Search, ChevronUp, ChevronDown,
+  SlidersHorizontal,
 } from "lucide-react";
 import type { WatchlistItem } from "@shared/schema";
+
+// ── Symbol display name parser ─────────────────────────────────────────────────
+const MONTH_CODE_MAP: Record<string, string> = {
+  "1":"JAN","2":"FEB","3":"MAR","4":"APR","5":"MAY","6":"JUN",
+  "7":"JUL","8":"AUG","9":"SEP","O":"OCT","N":"NOV","D":"DEC",
+};
+function parseSymbol(sym: string, exchange: string): { name: string; badge?: string; sub?: string; optType?: "CE"|"PE" } {
+  // Monthly: NIFTY26MAR23100PE
+  const mM = sym.match(/^(NIFTY|BANKNIFTY|SENSEX|FINNIFTY|MIDCPNIFTY)(\d{2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d+)(CE|PE)$/);
+  if (mM) {
+    const [, base, yy, mon, strike, opt] = mM;
+    return { name: `${base} ${mon} ${strike} ${opt}`, badge: "M", sub: `${mon} 20${yy} Monthly`, optType: opt as "CE"|"PE" };
+  }
+  // Weekly: NIFTY2631723100PE → NIFTY 17th W MAR 23100 PE
+  const mW = sym.match(/^(NIFTY|BANKNIFTY|SENSEX|FINNIFTY|MIDCPNIFTY)(\d{2})([1-9OND])(\d{2})(\d+)(CE|PE)$/);
+  if (mW) {
+    const [, base, yy, mc, dd, strike, opt] = mW;
+    const mon = MONTH_CODE_MAP[mc] ?? mc;
+    const d = parseInt(dd);
+    const ord = d === 1 ? "st" : d === 2 ? "nd" : d === 3 ? "rd" : "th";
+    return { name: `${base} ${d}${ord} W ${mon} ${strike} ${opt}`, badge: "W", sub: `${d}${ord} ${mon} 20${yy} Weekly`, optType: opt as "CE"|"PE" };
+  }
+  // NSE / index
+  if (exchange === "NSE" || exchange === "BSE") {
+    return { name: sym, badge: exchange };
+  }
+  return { name: sym };
+}
 
 // ── Symbol Autocomplete Component ──────────────────────────────────────────────
 interface SymbolInputProps {
@@ -196,6 +225,20 @@ export default function OrdersPage() {
   const [addSymbol, setAddSymbol] = useState("");
   const [addExchange, setAddExchange] = useState("NFO");
   const [form, setForm] = useState<OrderForm>(EMPTY_FORM);
+  const [wlFilter, setWlFilter] = useState("");
+  const searchInputRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+        e.preventDefault();
+        const inp = searchInputRef.current?.querySelector("input");
+        if (inp) inp.focus();
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, []);
 
   const { data: quotes = [], isLoading: quotesLoading, refetch: refetchQuotes } = useQuery<Quote[]>({
     queryKey: ["/api/watchlist/quotes"],
@@ -286,6 +329,16 @@ export default function OrdersPage() {
   const completedToday = todayOrders.filter((o: any) => o.status === "COMPLETE");
   const pendingOrders = todayOrders.filter((o: any) => o.status === "OPEN" || o.status === "TRIGGER PENDING");
 
+  const filteredQuotes = wlFilter.trim()
+    ? quotes.filter(q => {
+        const parsed = parseSymbol(q.tradingsymbol, q.exchange);
+        return (
+          q.tradingsymbol.toLowerCase().includes(wlFilter.toLowerCase()) ||
+          parsed.name.toLowerCase().includes(wlFilter.toLowerCase())
+        );
+      })
+    : quotes;
+
   return (
     <div className="p-6 h-full overflow-auto">
       <div className="flex items-center justify-between mb-6 flex-wrap gap-2">
@@ -307,119 +360,162 @@ export default function OrdersPage() {
       <div className="grid grid-cols-1 xl:grid-cols-[380px_1fr] gap-6">
 
         {/* ── LEFT: WATCHLIST ── */}
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm flex items-center justify-between">
-                <span className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-primary" />
-                  Watchlist
-                </span>
-                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => refetchQuotes()} data-testid="button-refresh-watchlist">
-                  <RefreshCw className="w-3.5 h-3.5" />
+        <div className="flex flex-col">
+          <div className="rounded-xl border border-border overflow-hidden bg-card flex flex-col">
+
+            {/* ── Search / Add bar ── */}
+            <div ref={searchInputRef} className="flex items-center gap-2 px-3 py-2 border-b border-border/60 bg-muted/20">
+              <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              <SymbolInput
+                className="h-7 text-xs border-0 bg-transparent shadow-none focus-visible:ring-0 px-0 flex-1 font-sans"
+                placeholder="Search eg: infy bse, nifty fut, index fund, etc"
+                value={addSymbol}
+                exchange={addExchange}
+                onChange={v => { setAddSymbol(v); setWlFilter(""); }}
+                onEnter={handleAddToWatchlist}
+                testId="input-watchlist-symbol"
+              />
+              <kbd className="hidden sm:inline-flex text-[9px] font-mono bg-muted border border-border/60 rounded px-1.5 py-0.5 text-muted-foreground shrink-0">
+                Ctrl K
+              </kbd>
+              <Select value={addExchange} onValueChange={setAddExchange}>
+                <SelectTrigger className="h-6 w-16 text-[10px] border-border/40 shrink-0" data-testid="select-watchlist-exchange">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NFO">NFO</SelectItem>
+                  <SelectItem value="NSE">NSE</SelectItem>
+                  <SelectItem value="BSE">BSE</SelectItem>
+                  <SelectItem value="BFO">BFO</SelectItem>
+                  <SelectItem value="MCX">MCX</SelectItem>
+                  <SelectItem value="CDS">CDS</SelectItem>
+                </SelectContent>
+              </Select>
+              {addMutation.isPending
+                ? <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground shrink-0" />
+                : <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-muted-foreground hover:text-primary" onClick={handleAddToWatchlist} data-testid="button-add-watchlist">
+                    <Plus className="w-3.5 h-3.5" />
+                  </Button>
+              }
+            </div>
+
+            {/* ── Group header ── */}
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-border/40 bg-muted/10">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold">Default</span>
+                <span className="text-[10px] text-muted-foreground">({quotes.length})</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost" size="icon" className="h-5 w-5 text-muted-foreground hover:text-primary"
+                  onClick={() => refetchQuotes()}
+                  data-testid="button-refresh-watchlist"
+                >
+                  <RefreshCw className="w-3 h-3" />
                 </Button>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {/* Add contract row */}
-              <div className="flex gap-2">
-                <Select value={addExchange} onValueChange={setAddExchange}>
-                  <SelectTrigger className="h-8 w-24 text-xs" data-testid="select-watchlist-exchange">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NFO">NFO</SelectItem>
-                    <SelectItem value="NSE">NSE</SelectItem>
-                    <SelectItem value="BSE">BSE</SelectItem>
-                    <SelectItem value="BFO">BFO</SelectItem>
-                    <SelectItem value="MCX">MCX</SelectItem>
-                    <SelectItem value="CDS">CDS</SelectItem>
-                  </SelectContent>
-                </Select>
-                <SymbolInput
-                  className="h-8 text-xs font-mono"
-                  placeholder="Symbol or strike, e.g. 23100"
-                  value={addSymbol}
-                  exchange={addExchange}
-                  onChange={setAddSymbol}
-                  onEnter={handleAddToWatchlist}
-                  testId="input-watchlist-symbol"
-                />
-                <Button size="icon" className="h-8 w-8 shrink-0" onClick={handleAddToWatchlist} disabled={addMutation.isPending} data-testid="button-add-watchlist">
-                  {addMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                <Button variant="ghost" size="sm" className="h-5 text-[10px] text-primary px-1.5 gap-0.5">
+                  <Plus className="w-3 h-3" />New group
                 </Button>
               </div>
+            </div>
 
-              {/* Watchlist items */}
-              {quotesLoading ? (
-                <div className="text-center py-6 text-muted-foreground text-sm">
-                  <Loader2 className="w-6 h-6 mx-auto mb-2 animate-spin opacity-40" />
-                  Loading...
-                </div>
-              ) : quotes.length === 0 ? (
-                <div className="text-center py-8 text-sm text-muted-foreground">
-                  <BookOpen className="w-8 h-8 mx-auto mb-2 opacity-20" />
-                  <p>No contracts in watchlist.</p>
-                  <p className="text-xs mt-1">Type a symbol above and press Enter to add.</p>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {quotes.map((q) => {
-                    const up = (q.changePct ?? 0) >= 0;
-                    return (
-                      <div
-                        key={q.id}
-                        className="flex items-center justify-between p-2.5 rounded-lg border border-border/50 bg-muted/20 hover:bg-muted/40 cursor-pointer transition-colors group"
-                        onClick={() => handleQuoteClick(q)}
-                        data-testid={`row-watchlist-${q.tradingsymbol}`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold font-mono truncate">{q.tradingsymbol}</p>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <Badge variant="outline" className="text-[9px] px-1 py-0">{q.exchange}</Badge>
-                            {q.ltp != null && (
-                              <span className="text-[10px] text-muted-foreground">
-                                H:{r2(q.high ?? 0)} L:{r2(q.low ?? 0)}
-                              </span>
-                            )}
-                          </div>
+            {/* ── Watchlist rows ── */}
+            {quotesLoading ? (
+              <div className="flex items-center justify-center py-10 text-muted-foreground text-sm gap-2">
+                <Loader2 className="w-4 h-4 animate-spin opacity-40" /> Loading…
+              </div>
+            ) : filteredQuotes.length === 0 ? (
+              <div className="text-center py-10 text-sm text-muted-foreground">
+                <Search className="w-8 h-8 mx-auto mb-2 opacity-15" />
+                {quotes.length === 0
+                  ? <><p>Watchlist is empty.</p><p className="text-xs mt-1">Search above and press Enter to add contracts.</p></>
+                  : <p>No matches for "{wlFilter}"</p>
+                }
+              </div>
+            ) : (
+              <div className="divide-y divide-border/30">
+                {filteredQuotes.map((q) => {
+                  const parsed = parseSymbol(q.tradingsymbol, q.exchange);
+                  const up = (q.changePct ?? 0) >= 0;
+                  const hasChange = q.change != null || q.changePct != null;
+                  return (
+                    <div
+                      key={q.id}
+                      className="flex items-center justify-between px-3 py-2.5 hover:bg-muted/30 cursor-pointer transition-colors group"
+                      onClick={() => handleQuoteClick(q)}
+                      data-testid={`row-watchlist-${q.tradingsymbol}`}
+                    >
+                      {/* Left: name + badge */}
+                      <div className="min-w-0 flex-1 mr-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-sm font-semibold text-foreground leading-tight truncate">
+                            {parsed.name}
+                          </span>
+                          {parsed.badge && (
+                            <span className={`text-[9px] font-bold px-1 py-0 rounded shrink-0
+                              ${parsed.badge === "W" ? "bg-blue-500/15 text-blue-400 border border-blue-500/30"
+                              : parsed.badge === "M" ? "bg-violet-500/15 text-violet-400 border border-violet-500/30"
+                              : parsed.badge === "INDEX" ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                              : "bg-muted text-muted-foreground border border-border/50"}`}
+                            >
+                              {parsed.badge}
+                            </span>
+                          )}
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="text-right">
-                            <p className="text-sm font-bold tabular-nums">
-                              {q.ltp != null ? `₹${r2(q.ltp)}` : "—"}
-                            </p>
+                      </div>
+
+                      {/* Right: change, changePct, LTP */}
+                      <div className="flex items-center gap-3 shrink-0">
+                        {hasChange && (
+                          <div className={`text-right hidden sm:block ${up ? "text-emerald-500" : "text-red-400"}`}>
+                            {q.change != null && (
+                              <div className="text-xs tabular-nums leading-tight">
+                                {q.change > 0 ? "+" : ""}{r2(q.change)}
+                              </div>
+                            )}
                             {q.changePct != null && (
-                              <div className={`flex items-center justify-end gap-0.5 text-[10px] font-medium ${up ? "text-emerald-500" : "text-red-500"}`}>
-                                {up ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-                                {up ? "+" : ""}{r2(q.changePct)}%
+                              <div className="flex items-center justify-end gap-0.5 text-[10px] tabular-nums">
+                                {up ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />}
+                                {Math.abs(q.changePct).toFixed(2)}%
                               </div>
                             )}
                           </div>
-                          <Button
-                            variant="ghost" size="icon" className="h-6 w-6 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-500"
-                            onClick={e => { e.stopPropagation(); removeMutation.mutate(q.id); }}
-                            data-testid={`button-remove-watchlist-${q.tradingsymbol}`}
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </Button>
+                        )}
+                        <div className="text-right">
+                          <span className={`text-sm font-bold tabular-nums ${q.ltp != null ? "text-amber-400" : "text-muted-foreground"}`}>
+                            {q.ltp != null ? r2(q.ltp) : "—"}
+                          </span>
+                          {q.changePct != null && (
+                            <div className={`sm:hidden flex items-center justify-end gap-0.5 text-[10px] tabular-nums ${up ? "text-emerald-500" : "text-red-400"}`}>
+                              {up ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />}
+                              {Math.abs(q.changePct).toFixed(2)}%
+                            </div>
+                          )}
                         </div>
+                        <Button
+                          variant="ghost" size="icon"
+                          className="h-6 w-6 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-500 transition-opacity"
+                          onClick={e => { e.stopPropagation(); removeMutation.mutate(q.id); }}
+                          data-testid={`button-remove-watchlist-${q.tradingsymbol}`}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </Button>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
-              {/* Summary */}
-              {quotes.length > 0 && (
-                <div className="flex justify-between text-[10px] text-muted-foreground pt-1 border-t border-border/40">
-                  <span>{quotes.filter(q => (q.changePct ?? 0) >= 0).length} gainers</span>
-                  <span>{quotes.filter(q => (q.changePct ?? 0) < 0).length} losers</span>
-                  <span>{quotes.length} total</span>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+            {/* ── Footer summary ── */}
+            {quotes.length > 0 && (
+              <div className="flex items-center justify-between px-3 py-1.5 border-t border-border/40 bg-muted/10 text-[10px] text-muted-foreground">
+                <span className="text-emerald-500">{quotes.filter(q => (q.changePct ?? 0) > 0).length} ↑</span>
+                <span>{quotes.length} symbols</span>
+                <span className="text-red-400">{quotes.filter(q => (q.changePct ?? 0) < 0).length} ↓</span>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* ── RIGHT: ORDER FORM + ORDERS TABLE ── */}
