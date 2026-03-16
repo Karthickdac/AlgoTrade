@@ -9,9 +9,11 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Plus, Trash2, Plug, CheckCircle2, XCircle, ExternalLink,
   Wallet, Copy, Info, ArrowRight, RefreshCw, KeyRound,
+  AlertTriangle, ShieldAlert,
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -267,12 +269,18 @@ function PasteTokenDialog({ conn, broker, isActive }: { conn: BrokerConnection; 
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
+  const [tokenError, setTokenError] = useState<string | null>(null);
 
   const loginUrl = `https://kite.zerodha.com/connect/login?api_key=${conn.apiKey}&v=3`;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      setTokenError(null);
       const res = await apiRequest("POST", `/api/brokers/${conn.id}/manual-token`, { requestToken: token.trim() });
+      if (!res.ok) {
+        const body = await res.json();
+        throw new Error(body.message ?? "Token exchange failed");
+      }
       return res.json();
     },
     onSuccess: (data) => {
@@ -282,12 +290,18 @@ function PasteTokenDialog({ conn, broker, isActive }: { conn: BrokerConnection; 
       toast({ title: `Connected${data.userName ? ` as ${data.userName}` : ""}!`, description: "Access token verified and saved." });
       setOpen(false);
       setToken("");
+      setTokenError(null);
     },
-    onError: (err: any) => toast({ title: "Token invalid", description: err.message, variant: "destructive" }),
+    onError: (err: any) => {
+      setTokenError(err.message ?? "Unknown error");
+    },
   });
 
+  const isInvalidKey = tokenError?.toLowerCase().includes("invalid") && tokenError?.toLowerCase().includes("api_key");
+  const isTokenReused = tokenError?.toLowerCase().includes("token");
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setToken(""); setTokenError(null); } }}>
       <DialogTrigger asChild>
         <Button
           size="sm"
@@ -298,42 +312,94 @@ function PasteTokenDialog({ conn, broker, isActive }: { conn: BrokerConnection; 
           {isActive ? "Re-connect" : "Connect"}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isActive ? "Re-connect Zerodha" : "Connect Zerodha"}</DialogTitle>
           <DialogDescription>
-            Login to Zerodha below, then copy the <strong>request_token</strong> from the browser URL bar and paste it here to connect.
+            Zerodha tokens expire daily at midnight IST. Follow the steps below to get a fresh token.
           </DialogDescription>
         </DialogHeader>
+
         <div className="space-y-4 pt-1">
-          <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 p-3 text-xs space-y-3">
+
+          {/* Error message */}
+          {tokenError && (
+            <Alert variant="destructive" className="border-red-500/40 bg-red-500/10">
+              <ShieldAlert className="w-4 h-4" />
+              <AlertTitle className="text-sm">
+                {isInvalidKey ? "Invalid API Key" : "Token Rejected"}
+              </AlertTitle>
+              <AlertDescription className="text-xs space-y-2 mt-1">
+                <p>{tokenError}</p>
+                {isInvalidKey && (
+                  <div className="space-y-1 pt-1 border-t border-red-500/20">
+                    <p className="font-semibold">The API key saved does not match any active Zerodha app. Check:</p>
+                    <ul className="list-disc pl-4 space-y-1">
+                      <li>Did you copy the <strong>API Key</strong> (not the API Secret) from <a href="https://developers.kite.trade/apps" target="_blank" className="underline text-red-300">developers.kite.trade/apps</a>?</li>
+                      <li>Is your Kite Connect app in <strong>Published</strong> state (not Draft)?</li>
+                      <li>Delete this broker entry, paste the correct API Key &amp; Secret, then try again.</li>
+                    </ul>
+                  </div>
+                )}
+                {!isInvalidKey && isTokenReused && (
+                  <p className="pt-1 border-t border-red-500/20">
+                    The <code>request_token</code> can only be used once. Please click the Zerodha login link again to get a fresh token.
+                  </p>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* Pre-flight checklist */}
+          <div className="rounded-lg border border-slate-500/30 bg-slate-500/5 p-3 text-xs space-y-2">
+            <p className="font-semibold text-slate-300 flex items-center gap-1.5">
+              <Info className="w-3.5 h-3.5" /> Before you start — verify your Kite app settings
+            </p>
+            <ol className="list-decimal pl-4 space-y-1.5 text-muted-foreground">
+              <li>Go to <a href="https://developers.kite.trade/apps" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">developers.kite.trade/apps</a> and open your app.</li>
+              <li>Confirm the <strong className="text-slate-300">Redirect URL</strong> is set to:
+                <code className="block bg-black/40 px-2 py-1 rounded mt-1 break-all text-[10px] text-slate-300 select-all">
+                  {window.location.origin}/api/brokers/zerodha/callback
+                </code>
+              </li>
+              <li>Make sure your app status is <strong className="text-emerald-400">Published</strong>, not Draft.</li>
+              <li>The <strong className="text-slate-300">API Key</strong> saved here: <code className="bg-black/30 px-1 rounded">{conn.apiKey.slice(0, 8)}••••</code></li>
+            </ol>
+          </div>
+
+          {/* Step 1 */}
+          <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 p-3 text-xs space-y-2">
             <p className="font-semibold text-blue-300">Step 1 — Open Zerodha Login</p>
             <a
               href={loginUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 text-blue-400 hover:underline font-medium"
+              data-testid="link-zerodha-login"
             >
               <ExternalLink className="w-3.5 h-3.5" /> Click here to login to Zerodha
             </a>
-            <p className="text-muted-foreground">Login with your Zerodha credentials. After login, Zerodha will redirect your browser to a URL.</p>
+            <p className="text-muted-foreground">Login with your Zerodha credentials. You'll be redirected back after login.</p>
           </div>
 
+          {/* Step 2 */}
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs space-y-2 text-amber-300">
-            <p className="font-semibold text-amber-300">Step 2 — Copy the token from the URL bar</p>
-            <p className="text-amber-300/80">Even if the page shows an error or is blank, look at your browser's address bar. The URL will contain:</p>
+            <p className="font-semibold">Step 2 — Copy the token from the URL bar</p>
+            <p className="text-amber-300/80">After login, even if the redirect page looks blank or shows an error, look at the browser address bar. It will contain:</p>
             <code className="block bg-black/30 px-2 py-1 rounded text-[10px] break-all">
-              …?<span className="text-green-400 font-bold">request_token=AbCdEf123456</span>&status=success
+              …?<span className="text-green-400 font-bold">request_token=AbCdEf123456</span>&amp;status=success
             </code>
-            <p className="text-amber-300/80">Copy only the token value after <code className="bg-amber-500/20 px-1 rounded">request_token=</code> and paste it below.</p>
+            <p className="text-amber-300/80">Copy <strong>only the value</strong> after <code className="bg-amber-500/20 px-1 rounded">request_token=</code> and paste below.</p>
+            <p className="text-amber-300/60 italic">Note: Each token works only once and expires in minutes.</p>
           </div>
 
+          {/* Step 3 — paste area */}
           <div className="space-y-1.5">
-            <Label>Request Token</Label>
+            <Label>Step 3 — Paste Request Token</Label>
             <Textarea
               placeholder="Paste the request_token value here…"
               value={token}
-              onChange={e => setToken(e.target.value)}
+              onChange={e => { setToken(e.target.value); setTokenError(null); }}
               className="font-mono text-xs h-16 resize-none"
               data-testid="input-manual-token"
             />
@@ -385,6 +451,12 @@ export default function BrokersPage() {
     retry: false,
   });
 
+  const { data: dashStats } = useQuery<any>({
+    queryKey: ["/api/dashboard/stats"],
+    refetchInterval: 15000,
+    retry: false,
+  });
+
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => { await apiRequest("DELETE", `/api/brokers/${id}`); },
     onSuccess: () => {
@@ -395,7 +467,10 @@ export default function BrokersPage() {
 
   const getBrokerInfo = (id: string) => supported.find(b => b.id === id);
   const activeConn = connections.find(c => c.isActive);
+  const inactiveConns = connections.filter(c => !c.isActive);
   const availableBalance = margins?.availableBalance ?? margins?.equity?.available?.live_balance ?? 0;
+  const brokerError: string | undefined = dashStats?.brokerError;
+  const isInvalidApiKey = brokerError?.toLowerCase().includes("invalid") && brokerError?.toLowerCase().includes("api_key");
 
   return (
     <div className="p-6 space-y-6 overflow-auto h-full">
@@ -412,7 +487,47 @@ export default function BrokersPage() {
         <AddBrokerDialog supported={supported} />
       </div>
 
-      {activeConn && (
+      {/* Broker error banner */}
+      {brokerError && (
+        <Alert className={isInvalidApiKey
+          ? "border-red-500/40 bg-red-500/10"
+          : "border-amber-500/40 bg-amber-500/10"}>
+          <AlertTriangle className={`w-4 h-4 ${isInvalidApiKey ? "text-red-400" : "text-amber-400"}`} />
+          <AlertTitle className={`text-sm ${isInvalidApiKey ? "text-red-300" : "text-amber-300"}`}>
+            {isInvalidApiKey ? "Invalid Zerodha API Key" : "Zerodha Token Expired"}
+          </AlertTitle>
+          <AlertDescription className="text-xs space-y-1.5 mt-1">
+            <p className="text-muted-foreground">{brokerError}</p>
+            {isInvalidApiKey ? (
+              <div className="space-y-1 text-red-300/80">
+                <p>The API key stored does not match any active Zerodha developer app.</p>
+                <ul className="list-disc pl-4 space-y-1">
+                  <li>Visit <a href="https://developers.kite.trade/apps" target="_blank" rel="noopener noreferrer" className="underline">developers.kite.trade/apps</a> and verify your API Key.</li>
+                  <li>Delete this broker entry and re-add it with the correct API Key + Secret.</li>
+                  <li>Ensure the app is in <strong>Published</strong> status, not Draft.</li>
+                </ul>
+              </div>
+            ) : (
+              <div className="text-amber-300/80 space-y-1">
+                <p>Zerodha access tokens expire every day at midnight IST. Click <strong>Re-connect</strong> on your broker card below to get a fresh token.</p>
+              </div>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Inactive broker banner (broker added but not yet authenticated) */}
+      {!brokerError && inactiveConns.length > 0 && (
+        <Alert className="border-amber-500/40 bg-amber-500/10">
+          <AlertTriangle className="w-4 h-4 text-amber-400" />
+          <AlertTitle className="text-sm text-amber-300">Broker not yet connected</AlertTitle>
+          <AlertDescription className="text-xs text-amber-300/80 mt-1">
+            You have added a broker but haven't authenticated yet. Click the <strong>Connect</strong> button on the broker card below and follow the login steps.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {activeConn && !brokerError && (
         <Card className="border-emerald-500/30 bg-emerald-500/5">
           <CardContent className="p-5">
             <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -483,10 +598,15 @@ export default function BrokersPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="font-semibold text-sm">{info?.name ?? conn.broker}</p>
-                        {conn.isActive ? (
+                        {conn.isActive && !brokerError ? (
                           <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/30 text-[10px]">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1 inline-block" />
                             Active
+                          </Badge>
+                        ) : conn.isActive && brokerError ? (
+                          <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30 text-[10px]">
+                            <AlertTriangle className="w-2.5 h-2.5 mr-1" />
+                            {isInvalidApiKey ? "Invalid API Key" : "Token Expired"}
                           </Badge>
                         ) : (
                           <Badge variant="secondary" className="text-[10px]">
@@ -507,6 +627,13 @@ export default function BrokersPage() {
                           </span>
                         )}
                       </p>
+                      {conn.isActive && brokerError && (
+                        <p className="text-[10px] text-amber-400/80 mt-1">
+                          {isInvalidApiKey
+                            ? "Delete this entry and re-add with correct API Key from developers.kite.trade"
+                            : "Click Re-connect and follow the steps to get a fresh daily token"}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2 flex-wrap justify-end">
