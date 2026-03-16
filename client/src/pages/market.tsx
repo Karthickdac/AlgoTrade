@@ -269,7 +269,14 @@ function ScreenerPanel() {
   if (isLoading) {
     return (
       <div className="flex-1 overflow-auto px-5 pb-5">
-        <div className="space-y-2 mt-4">
+        <div className="flex items-center gap-3 mt-6 mb-4 px-1">
+          <RefreshCw className="w-4 h-4 animate-spin text-primary" />
+          <div>
+            <p className="text-sm font-medium">Fetching live NSE data…</p>
+            <p className="text-xs text-muted-foreground">Pulling ~200 stocks from Yahoo Finance. First load takes ~8s.</p>
+          </div>
+        </div>
+        <div className="space-y-2">
           {Array.from({ length: 20 }).map((_, i) => <Skeleton key={i} className="h-9 w-full rounded" />)}
         </div>
       </div>

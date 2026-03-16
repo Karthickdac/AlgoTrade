@@ -1,5 +1,10 @@
 const YAHOO_BASE = "https://query1.finance.yahoo.com";
 
+const FETCH_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+  "Accept": "application/json",
+};
+
 // ─── NSE STOCK SCREENER ──────────────────────────────────────────────────────
 
 export interface NseStock {
@@ -217,52 +222,61 @@ const NSE_STOCKS: [string, string, string, string][] = [
 ];
 
 const screenerCache: { data: NseStock[]; ts: number } = { data: [], ts: 0 };
-const SCREENER_TTL = 45000; // 45 seconds
+const SCREENER_TTL = 60000; // 60 seconds
 
 export async function getNseScreener(): Promise<NseStock[]> {
   if (Date.now() - screenerCache.ts < SCREENER_TTL && screenerCache.data.length > 0) {
     return screenerCache.data;
   }
 
-  const CHUNK = 50;
+  // Use v8/finance/chart (same API that works for indices) — fetch in parallel batches of 20
+  const BATCH = 20;
   const stocks: NseStock[] = [];
-  const stockMap = new Map(NSE_STOCKS.map(([sym, name, sector, yahoo]) => [yahoo, { sym, name, sector }]));
 
-  // Process in chunks of 50 to avoid URL length limits
-  for (let i = 0; i < NSE_STOCKS.length; i += CHUNK) {
-    const chunk = NSE_STOCKS.slice(i, i + CHUNK);
-    const symbols = chunk.map(s => s[3]).join(",");
-    const url = `${YAHOO_BASE}/v7/finance/quote?symbols=${encodeURIComponent(symbols)}&fields=regularMarketPrice,regularMarketChange,regularMarketChangePercent,regularMarketOpen,regularMarketDayHigh,regularMarketDayLow,regularMarketVolume,marketCap,fiftyTwoWeekHigh,fiftyTwoWeekLow,regularMarketPreviousClose`;
+  async function fetchOne([sym, name, sector, yahoo]: [string, string, string, string]): Promise<NseStock | null> {
     try {
-      const res = await fetch(url, { headers: FETCH_HEADERS });
-      if (!res.ok) continue;
+      const url = `${YAHOO_BASE}/v8/finance/chart/${encodeURIComponent(yahoo)}?interval=1d&range=1d&includePrePost=false`;
+      const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(8000) });
+      if (!res.ok) return null;
       const json = await res.json() as any;
-      const quotes = json?.quoteResponse?.result ?? [];
-      for (const q of quotes) {
-        const info = stockMap.get(q.symbol);
-        if (!info) continue;
-        stocks.push({
-          symbol: info.sym,
-          name: info.name,
-          sector: info.sector,
-          ltp: q.regularMarketPrice ?? 0,
-          open: q.regularMarketOpen ?? 0,
-          high: q.regularMarketDayHigh ?? 0,
-          low: q.regularMarketDayLow ?? 0,
-          prevClose: q.regularMarketPreviousClose ?? 0,
-          change: q.regularMarketChange ?? 0,
-          changePct: q.regularMarketChangePercent ?? 0,
-          volume: q.regularMarketVolume ?? 0,
-          marketCap: q.marketCap ? Math.round(q.marketCap / 1e7) : 0, // to crores
-          week52High: q.fiftyTwoWeekHigh ?? 0,
-          week52Low: q.fiftyTwoWeekLow ?? 0,
-        });
-      }
-    } catch (e) {
-      // skip failed chunk
+      const result = json?.chart?.result?.[0];
+      if (!result) return null;
+      const meta = result.meta;
+      const ltp = meta.regularMarketPrice ?? 0;
+      const prevClose = meta.chartPreviousClose ?? meta.previousClose ?? ltp;
+      const change = ltp - prevClose;
+      const changePct = prevClose !== 0 ? (change / prevClose) * 100 : 0;
+      const q0 = result.indicators?.quote?.[0] ?? {};
+      const opens: number[] = q0.open ?? [];
+      const open = opens.find((v: number | null) => v != null) ?? prevClose;
+      return {
+        symbol: sym,
+        name,
+        sector,
+        ltp,
+        open,
+        high: meta.regularMarketDayHigh ?? ltp,
+        low: meta.regularMarketDayLow ?? ltp,
+        prevClose,
+        change,
+        changePct,
+        volume: meta.regularMarketVolume ?? 0,
+        marketCap: meta.marketCap ? Math.round(meta.marketCap / 1e7) : 0,
+        week52High: meta.fiftyTwoWeekHigh ?? 0,
+        week52Low: meta.fiftyTwoWeekLow ?? 0,
+      };
+    } catch {
+      return null;
     }
-    // Small delay between chunks
-    if (i + CHUNK < NSE_STOCKS.length) await new Promise(r => setTimeout(r, 100));
+  }
+
+  for (let i = 0; i < NSE_STOCKS.length; i += BATCH) {
+    const batch = NSE_STOCKS.slice(i, i + BATCH);
+    const results = await Promise.allSettled(batch.map(fetchOne));
+    for (const r of results) {
+      if (r.status === "fulfilled" && r.value) stocks.push(r.value);
+    }
+    if (i + BATCH < NSE_STOCKS.length) await new Promise(r => setTimeout(r, 150));
   }
 
   if (stocks.length > 0) {
@@ -271,11 +285,6 @@ export async function getNseScreener(): Promise<NseStock[]> {
   }
   return stocks;
 }
-
-const FETCH_HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-  "Accept": "application/json",
-};
 
 const SYMBOL_MAP: Record<string, { yahoo: string; exchange: string }> = {
   "NIFTY 50":      { yahoo: "^NSEI",        exchange: "NSE" },
