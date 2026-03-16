@@ -37,6 +37,8 @@ export async function generateAccessToken(
 ): Promise<{ accessToken: string; userId: string; userName: string }> {
   const checksum = generateChecksum(apiKey, requestToken, apiSecret);
 
+  console.log(`[zerodha] generateAccessToken → api_key=${apiKey.slice(0, 6)}**** request_token=${requestToken.slice(0, 6)}**** checksum=${checksum.slice(0, 10)}****`);
+
   const body = new URLSearchParams({
     api_key: apiKey,
     request_token: requestToken,
@@ -52,7 +54,12 @@ export async function generateAccessToken(
     body: body.toString(),
   });
 
-  const data = await res.json();
+  const rawText = await res.text();
+  let data: any;
+  try { data = JSON.parse(rawText); } catch { data = { status: "error", message: rawText }; }
+
+  console.log(`[zerodha] token exchange HTTP ${res.status} → status=${data.status} message=${data.message ?? "(none)"} error_type=${data.error_type ?? "(none)"}`);
+
   if (data.status === "error") {
     throw new Error(data.message || "Failed to generate access token");
   }

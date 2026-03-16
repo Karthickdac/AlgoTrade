@@ -151,17 +151,43 @@ function AddBrokerDialog({ supported }: { supported: SupportedBroker[] }) {
             </div>
 
             {selected.id === "zerodha" && (
-              <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Callback / Redirect URL</Label>
-                <CallbackUrlBox url={callbackUrl} />
-                <p className="text-xs text-muted-foreground">Paste this URL into your Kite Connect app's Redirect URL setting</p>
+              <div className="space-y-3">
+                <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 p-3 text-xs space-y-2">
+                  <p className="font-semibold text-blue-300 flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5" /> Where to find your Zerodha API Key &amp; Secret
+                  </p>
+                  <ol className="list-decimal pl-4 space-y-1.5 text-muted-foreground">
+                    <li>
+                      Open <a href="https://developers.kite.trade/apps" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">developers.kite.trade/apps</a> and log in with your Zerodha account.
+                    </li>
+                    <li>Click on your app (or create one with <strong className="text-slate-300">+Create new app</strong>).</li>
+                    <li>
+                      Copy the <strong className="text-yellow-300">API Key</strong> shown on the app page — it looks like <code className="bg-black/30 px-1 rounded text-yellow-300">ab12cd34</code> (8 alphanumeric chars).
+                    </li>
+                    <li>
+                      Copy the <strong className="text-yellow-300">API Secret</strong> from the same page — it is longer (typically 20–32 chars).
+                    </li>
+                    <li>
+                      Paste the <strong className="text-red-300">Redirect URL</strong> below into your Kite app settings.
+                    </li>
+                  </ol>
+                  <div className="pt-1 border-t border-blue-500/20 space-y-1">
+                    <p className="text-muted-foreground text-[11px]">Redirect / Callback URL — paste this in your Kite app:</p>
+                    <CallbackUrlBox url={callbackUrl} />
+                  </div>
+                </div>
               </div>
             )}
 
             <div className="space-y-3">
               {selected.fields.map(field => (
                 <div key={field.key} className="space-y-1.5">
-                  <Label htmlFor={field.key}>{field.label}</Label>
+                  <Label htmlFor={field.key}>
+                    {field.label}
+                    {selected.id === "zerodha" && field.key === "apiKey" && (
+                      <span className="ml-1 text-[10px] text-muted-foreground font-normal">(from developers.kite.trade, NOT your client ID)</span>
+                    )}
+                  </Label>
                   <Input
                     id={field.key}
                     placeholder={field.placeholder}
@@ -363,7 +389,7 @@ function PasteTokenDialog({ conn, broker, isActive }: { conn: BrokerConnection; 
                 </code>
               </li>
               <li>Make sure your app status is <strong className="text-emerald-400">Published</strong>, not Draft.</li>
-              <li>The <strong className="text-slate-300">API Key</strong> saved here: <code className="bg-black/30 px-1 rounded">{conn.apiKey.slice(0, 8)}••••</code></li>
+              <li>The <strong className="text-slate-300">API Key</strong> saved here: <code className="bg-black/30 px-1 rounded">{conn.apiKey}</code>{(conn as any).apiKeyLength && <span className="ml-1 opacity-60">({(conn as any).apiKeyLength} chars)</span>}</li>
             </ol>
           </div>
 
@@ -620,7 +646,10 @@ export default function BrokersPage() {
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5 font-mono">
-                        Key: {conn.apiKey.slice(0, 8)}••••
+                        Key: {conn.apiKey}
+                        {(conn as any).apiKeyLength && (
+                          <span className="ml-1 font-sans text-[10px] opacity-60">({(conn as any).apiKeyLength} chars)</span>
+                        )}
                         {conn.isActive && conn.lastConnected && (
                           <span className="ml-2 font-sans">
                             · {new Date(conn.lastConnected).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}

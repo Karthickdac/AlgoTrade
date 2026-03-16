@@ -96,10 +96,14 @@ const zerodhaOrderSchema = z.object({
 });
 
 function sanitizeBroker(conn: any) {
+  const key = conn.apiKey as string;
+  const sec = conn.apiSecret as string;
   return {
     ...conn,
-    apiKey: "***" + conn.apiKey.slice(-4),
-    apiSecret: "***" + conn.apiSecret.slice(-4),
+    apiKey: key.length > 8 ? key.slice(0, 4) + "••••" + key.slice(-4) : key.slice(0, 2) + "••••",
+    apiKeyLength: key.length,
+    apiSecret: sec.length > 8 ? sec.slice(0, 2) + "••••" + sec.slice(-2) : "••••••••",
+    apiSecretLength: sec.length,
     accessToken: conn.accessToken ? "active" : null,
   };
 }
