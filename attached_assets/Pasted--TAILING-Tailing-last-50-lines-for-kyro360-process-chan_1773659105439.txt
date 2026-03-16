@@ -1,0 +1,80 @@
+[TAILING] Tailing last 50 lines for [kyro360] process (change the value with --lines option)
+/root/.pm2/logs/kyro360-error.log last 50 lines:
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917358337470: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917010923391: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917010923391: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917358337470: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917358337470: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917358337470: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917010923391: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917358337470: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917010923391: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917010923391: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917010923391: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+2|kyro360  | [WhatsApp] API returned non-success status for 917358337470: {
+2|kyro360  |   status: 'error',
+2|kyro360  |   message: 'This instance ID has not been activated yet'
+2|kyro360  | }
+
+/root/.pm2/logs/kyro360-out.log last 50 lines:
+2|kyro360  | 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","bio":null,"rating":"0","isAvailable":true,"isVerified":true,"subscriptionActive":false,"requestTypes":["residential","commercial","industry"],"serviceTypes":null,"user":{"id":"7860877f-5bb2-4f21-9a02-1f7b91f620e9","email":"sivastechnology@gmail.com","phoneNumber":"9543077555","otp":null,"otpExpiresAt":null,"firstName":null,"lastName":null,"fullName":"Siva","username":"user_9543077555","role":"provider","profileImageUrl":null,"dob":"1982-07-09","address":"","district":"Dindigul","city":"Dindigul","pinCode":"624001","isRegistered":"true","referredByProviderId":null,"createdAt":"2026-02-12T03:01:59.843Z","updatedAt":"2026-02-12T03:01:59.843Z"}},{"id":47,"userId":"e0935715-09d4-4c77-beb4-92e719b10235","ownerName":"MOHAMMED","shopName":"","shopAddress":"VADAMADURAI ","shopDistrict":"Dindigul","shopCity":"Dindigul","shopPinCode":"","shopContact":"9488029021","gstNumber":null,"shopPhoto":null,"bio":"","rating":"0","isAvailable":false,"isVerified":true,"subscriptionActive":false,"requestTypes":[],"serviceTypes":[],"user":{"id":"e0935715-09d4-4c77-beb4-92e719b10235","email":"arsath786@live.com","phoneNumber":"9488029021","otp":null,"otpExpiresAt":null,"firstName":null,"lastName":null,"fullName":"MOHAMMED","username":"user_9488029021","role":"admin","profileImageUrl":null,"dob":"1990-05-05","address":"VADAMADURAI ","district":"Dindigul","city":"Dindigul","pinCode":"624802","isRegistered":"true","referredByProviderId":null,"createdAt":"2026-01-02T12:22:59.483Z","updatedAt":"2026-01-02T12:22:59.483Z"}},{"id":45,"userId":"9c4c2a37-b71f-4356-a645-b9ea5ed02d71","ownerName":"AZLAN","shopName":"","shopAddress":"","shopDistrict":"Dindigul","shopCity":"Dindigul","shopPinCode":"","shopContact":"9894441034","gstNumber":null,"shopPhoto":null,"bio":"","rating":"0","isAvailable":true,"isVerified":true,"subscriptionActive":false,"requestTypes":[],"serviceTypes":[],"user":{"id":"9c4c2a37-b71f-4356-a645-b9ea5ed02d71","email":"abc@gmail.com","phoneNumber":"9894441034","otp":null,"otpExpiresAt":null,"firstName":null,"lastName":null,"fullName":"AZLAN","username":"user_9894441034","role":"provider","profileImageUrl":null,"dob":"1990-05-05","address":"","district":"Dindigul","city":"Dindigul","pinCode":"624003","isRegistered":"true","referredByProviderId":null,"createdAt":"2026-01-23T16:37:38.299Z","updatedAt":"2026-01-23T16:37:38.299Z"}}],"total":13}
+2|kyro360  | 10:03:44 AM [express] GET /api/product-brands 304 in 11ms :: [{"id":1,"name":"Hikvision","isActive":true}]
+2|kyro360  | 10:03:44 AM [express] GET /api/products 304 in 26ms :: {"products":[{"id":1,"name":"HD CCTV Camera","description":"1080p Night Vision Camera","brand":null,"category":null,"customerPrice":"5000","partnerPrice":"5000","imageUrl":"https://via.placeholder.com/150","inStock":true,"specifications":null},{"id":2,"name":"DVR System 8 Channel","description":"Supports 8 cameras with 1TB HDD","brand":null,"category":null,"customerPrice":"12000","partnerPrice":"12000","imageUrl":"https://via.placeholder.com/150","inStock":true,"specifications":null},{"id":4,"name":"Hikvision 2MP Dome Camera","description":"Indoor dome camera with IR night vision up to 30m","brand":"Hikvision","category":"Dome Cameras","customerPrice":"2500","partnerPrice":"2000","imageUrl":null,"inStock":true,"specifications":null},{"id":5,"name":"Hikvision 4MP Bullet Camera","description":"Outdoor bullet camera with IP67 weatherproof rating","brand":"Hikvision","category":"Bullet Cameras","customerPrice":"4500","partnerPrice":"3600","imageUrl":null,"inStock":true,"specifications":null},{"id":6,"name":"CP Plus 2MP HD Camera","description":"Full HD camera with wide angle lens","brand":"CP Plus","category":"Dome Cameras","customerPrice":"1800","partnerPrice":"1400","imageUrl":null,"inStock":true,"specifications":null},{"id":7,"name":"CP Plus 4 Channel DVR","description":"4 Channel Digital Video Recorder with 1TB HDD","brand":"CP Plus","category":"DVR/NVR","customerPrice":"5500","partnerPrice":"4400","imageUrl":null,"inStock":true,"specifications":null},{"id":8,"name":"Dahua 8 Channel NVR","description":"8 Channel Network Video Recorder with PoE","brand":"Dahua","category":"DVR/NVR","customerPrice":"12000","partnerPrice":"9600","imageUrl":null,"inStock":true,"specifications":null},{"id":9,"name":"Hikvision 8MP 4K Camera","description":"Ultra HD 4K resolution with ColorVu technology","brand":"Hikvision","category":"Bullet Cameras","customerPrice":"8500","partnerPrice":"6800","imageUrl":null,"inStock":true,"specifications":null},{"id":10,"name":"CP Plus 16 Channel DVR","description":"16 Channel DVR with H.265+ compression","brand":"CP Plus","category":"DVR/NVR","customerPrice":"8500","partnerPrice":"6800","imageUrl":null,"inStock":true,"specifications":null},{"id":11,"name":"Dahua 2MP PTZ Camera","description":"Pan Tilt Zoom camera with 25x optical zoom","brand":"Dahua","category":"PTZ Cameras","customerPrice":"15000","partnerPrice":"12000","imageUrl":null,"inStock":true,"specifications":null},{"id":12,"name":"Hikvision 1TB Surveillance HDD","description":"Western Digital Purple surveillance grade HDD","brand":"Hikvision","category":"Accessories","customerPrice":"3500","partnerPrice":"2800","imageUrl":null,"inStock":true,"specifications":null},{"id":13,"name":"Cat6 Network Cable 305m","description":"High quality Cat6 cable for IP cameras","brand":"Generic","category":"Accessories","customerPrice":"4000","partnerPrice":"3200","imageUrl":null,"inStock":true,"specifications":null}],"total":14,"page":1,"limit":12,"totalPages":2}
+2|kyro360  | 10:03:44 AM [express] GET /api/cart 304 in 28ms :: []
+2|kyro360  | 10:03:44 AM [express] GET /api/product-categories 304 in 25ms :: [{"id":1,"name":"Camera","isActive":true}]
+2|kyro360  | 10:03:45 AM [express] GET /api/orders 304 in 4ms :: []
+2|kyro360  | 10:03:49 AM [express] GET /api/customer/nvrs 304 in 3ms :: []
+2|kyro360  | 10:03:51 AM [express] GET /api/customer/nvr-issues 304 in 39ms :: []
+2|kyro360  | 10:03:53 AM [express] GET /api/conversations 200 in 9ms :: [{"id":6,"customerId":"2231331e-e6b7-47f2-a340-8fcce74f42ab","providerId":2,"createdAt":"2026-03-16T05:46:56.176Z","updatedAt":"2026-03-16T05:56:09.068Z","lastMessage":"Hi sir here cctv power supply not working please do the needful","unreadCount":0,"customerName":"SRM LIFE STYLE ","providerName":"Visual Defence old"}]
+2|kyro360  | 10:04:27 AM [express] GET /api/notifications/count 304 in 18ms :: {"count":0}
+2|kyro360  | 10:04:57 AM [express] GET /api/notifications/count 304 in 15ms :: {"count":0}
+2|kyro360  | 10:05:27 AM [express] GET /api/notifications/count 304 in 16ms :: {"count":0}
+2|kyro360  | [Email Ingestion] Auto-sync triggered at 2026-03-16T10:15:00.009Z
+2|kyro360  | [Email Ingestion] Found 78 emails in inbox
+2|kyro360  | [Email Ingestion] Completed: 0 processed, 78 skipped (already in DB), 0 errors
+2|kyro360  | 10:17:10 AM [express] GET /api/leads/my 401 in 3ms
+2|kyro360  | 10:17:10 AM [express] GET /api/notifications/count 401 in 9ms
+2|kyro360  | [Email Ingestion] Auto-sync triggered at 2026-03-16T10:30:00.007Z
+2|kyro360  | [Email Ingestion] Found 78 emails in inbox
+2|kyro360  | [Email Ingestion] Completed: 0 processed, 78 skipped (already in DB), 0 errors
+2|kyro360  | [Email Ingestion] Auto-sync triggered at 2026-03-16T10:45:00.009Z
+2|kyro360  | [Email Ingestion] Found 78 emails in inbox
+2|kyro360  | [Email Ingestion] Completed: 0 processed, 78 skipped (already in DB), 0 errors
+2|kyro360  | [Email Ingestion] Auto-sync triggered at 2026-03-16T11:00:00.005Z
+2|kyro360  | [Email Ingestion] Found 78 emails in inbox
+2|kyro360  | [Email Ingestion] Completed: 0 processed, 78 skipped (already in DB), 0 errors
