@@ -1,0 +1,59 @@
+cribing process with id 2 - name kyro360 
+┌───────────────────┬─────────────────────────────────────────────────────────────┐
+│ status            │ online                                                      │
+│ name              │ kyro360                                                     │
+│ namespace         │ default                                                     │
+│ version           │ 1.0.0                                                       │
+│ restarts          │ 3                                                           │
+│ uptime            │ 13D                                                         │
+│ script path       │ /home/kyro360/htdocs/www.kyro360.com/kyro360/dist/index.cjs │
+│ script args       │ N/A                                                         │
+│ error log path    │ /root/.pm2/logs/kyro360-error.log                           │
+│ out log path      │ /root/.pm2/logs/kyro360-out.log                             │
+│ pid path          │ /root/.pm2/pids/kyro360-2.pid                               │
+│ interpreter       │ /root/.nvm/versions/node/v22.22.0/bin/node                  │
+│ interpreter args  │ N/A                                                         │
+│ script id         │ 2                                                           │
+│ exec cwd          │ /home/kyro360/htdocs/www.kyro360.com/kyro360                │
+│ exec mode         │ fork_mode                                                   │
+│ node.js version   │ 22.22.0                                                     │
+│ node env          │ production                                                  │
+│ watch & reload    │ ✘                                                           │
+│ unstable restarts │ 0                                                           │
+│ created at        │ 2026-02-17T04:15:49.677Z                                    │
+└───────────────────┴─────────────────────────────────────────────────────────────┘
+ Actions available 
+┌────────────────────────┐
+│ km:heapdump            │
+│ km:cpu:profiling:start │
+│ km:cpu:profiling:stop  │
+│ km:heap:sampling:start │
+│ km:heap:sampling:stop  │
+└────────────────────────┘
+ Trigger via: pm2 trigger kyro360 <action_name>
+
+ Code metrics value 
+┌────────────────────────┬───────────┐
+│ Used Heap Size         │ 39.60 MiB │
+│ Heap Usage             │ 89.95 %   │
+│ Heap Size              │ 44.02 MiB │
+│ Event Loop Latency p95 │ 1.54 ms   │
+│ Event Loop Latency     │ 0.60 ms   │
+│ Active handles         │ 4         │
+│ Active requests        │ 0         │
+│ HTTP                   │ 0 req/min │
+│ HTTP P95 Latency       │ 45 ms     │
+│ HTTP Mean Latency      │ 3 ms      │
+└────────────────────────┴───────────┘
+ Divergent env variables from local env 
+┌────────────────┬────────────────────────────────────┐
+│ SSH_CONNECTION │ 169.254.0.1 60790 89.116.23.220 22 │
+│ XDG_SESSION_ID │ 6784                               │
+│ SSH_CLIENT     │ 169.254.0.1 60790 22               │
+│ SSH_TTY        │ /dev/pts/1                         │
+└────────────────┴────────────────────────────────────┘
+
+ Add your own code metrics: http://bit.ly/code-metrics
+ Use `pm2 logs kyro360 [--lines 1000]` to display logs
+ Use `pm2 env 2` to display environment variables
+ Use `pm2 monit` to monitor CPU and Memory usage kyro360
