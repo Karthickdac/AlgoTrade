@@ -1460,6 +1460,11 @@ export async function registerRoutes(
       }
 
       const STRIKE_STEPS: Record<string, number> = { NIFTY: 50, BANKNIFTY: 100, FINNIFTY: 50, MIDCPNIFTY: 25, SENSEX: 100 };
+      // Typical price ranges — skip strike if it's outside a reasonable range for the base
+      const STRIKE_RANGES: Record<string, [number, number]> = {
+        NIFTY: [15000, 35000], BANKNIFTY: [35000, 70000], FINNIFTY: [18000, 32000],
+        MIDCPNIFTY: [8000, 20000], SENSEX: [50000, 100000],
+      };
       const bases = isBFO ? ["SENSEX"] : ["NIFTY", "FINNIFTY", "BANKNIFTY", "MIDCPNIFTY"];
 
       function makeWeeklySymbol(base: string, date: Date, strike: number, opt: "CE"|"PE") {
@@ -1490,6 +1495,8 @@ export async function registerRoutes(
         for (const base of bases) {
           const step = STRIKE_STEPS[base] || 50;
           if (strike % step !== 0) continue; // skip if not valid strike for this base
+          const [minS, maxS] = STRIKE_RANGES[base] || [0, 999999];
+          if (strike < minS || strike > maxS) continue; // skip if out of typical range
           for (const { date, isMonthly } of expiryDates) {
             const sym = isMonthly ? makeMonthlySymbol(base, date, strike, "CE") : makeWeeklySymbol(base, date, strike, "CE");
             const symPE = isMonthly ? makeMonthlySymbol(base, date, strike, "PE") : makeWeeklySymbol(base, date, strike, "PE");

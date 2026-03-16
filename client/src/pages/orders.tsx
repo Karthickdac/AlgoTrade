@@ -67,10 +67,13 @@ interface SymbolInputProps {
   existingSymbols?: string[];
 }
 
+const SEARCH_TABS = ["#", "MF", "IPO", "Events", "Brands", "ETF", "G-Secs"];
+
 function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, placeholder, testId, existingSymbols = [] }: SymbolInputProps) {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [selectedTab, setSelectedTab] = useState("#");
   const wrapRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -129,15 +132,15 @@ function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, 
     } else if (e.key === "Escape") { setOpen(false); setActiveIdx(-1); }
   };
 
-  // Render human-readable display name with superscript "W" for weekly
-  function renderDisplay(item: InstrumentSuggestion) {
-    if (!item.isWeekly) return <span className="text-sm font-medium">{item.display}</span>;
-    // Replace " W " with a superscript badge
+  function renderDisplayName(item: InstrumentSuggestion) {
+    if (!item.isWeekly) {
+      return <span className="text-[13px] font-normal leading-tight">{item.display}</span>;
+    }
     const parts = item.display.split(" W ");
-    if (parts.length !== 2) return <span className="text-sm font-medium">{item.display}</span>;
+    if (parts.length !== 2) return <span className="text-[13px] font-normal leading-tight">{item.display}</span>;
     return (
-      <span className="text-sm font-medium">
-        {parts[0]}&nbsp;<sup className="text-[8px] font-bold text-blue-400 align-super">w</sup>&nbsp;{parts[1]}
+      <span className="text-[13px] font-normal leading-tight">
+        {parts[0]}<sup className="text-[7px] font-bold text-blue-400 mx-0.5">w</sup>{parts[1]}
       </span>
     );
   }
@@ -156,13 +159,41 @@ function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, 
         spellCheck={false}
       />
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-xl border border-border bg-popover shadow-2xl overflow-hidden min-w-[340px]">
+        <div className="absolute left-0 top-full mt-1 z-50 rounded-xl border border-border/70 bg-card shadow-2xl overflow-hidden"
+          style={{ minWidth: "420px", maxWidth: "520px" }}>
+
+          {/* Category tabs */}
+          <div className="flex items-center gap-1 px-3 pt-2.5 pb-2 border-b border-border/40 overflow-x-auto"
+            style={{ scrollbarWidth: "none" }}>
+            {SEARCH_TABS.map(tab => (
+              <button
+                key={tab}
+                type="button"
+                onMouseDown={e => { e.preventDefault(); setSelectedTab(tab); }}
+                className={`flex-shrink-0 text-[11px] font-medium px-3 py-0.5 rounded-full transition-colors whitespace-nowrap
+                  ${selectedTab === tab
+                    ? "bg-blue-600 text-white"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60"}`}
+                data-testid={`search-tab-${tab}`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+
+          {/* Results */}
           {isFetching && suggestions.length === 0 ? (
             <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
               <Loader2 className="w-3 h-3 animate-spin" /> Searching…
             </div>
-          ) : suggestions.length === 0 ? null : (
-            <ul className="max-h-80 overflow-y-auto divide-y divide-border/20" role="listbox">
+          ) : selectedTab !== "#" ? (
+            <div className="px-4 py-8 text-xs text-muted-foreground text-center">
+              {selectedTab} search not available
+            </div>
+          ) : suggestions.length === 0 ? (
+            <div className="px-4 py-4 text-xs text-muted-foreground">No instruments found</div>
+          ) : (
+            <ul className="max-h-[340px] overflow-y-auto" role="listbox">
               {suggestions.map((item, idx) => {
                 const alreadyAdded = existingSet.has(item.symbol);
                 const isActive = idx === activeIdx;
@@ -171,28 +202,28 @@ function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, 
                     key={item.symbol || idx}
                     role="option"
                     aria-selected={isActive}
-                    className={`flex items-center justify-between px-4 py-2.5 cursor-pointer select-none transition-colors
-                      ${isActive ? "bg-accent" : "hover:bg-muted/60"}
+                    className={`flex items-center justify-between px-4 py-[9px] cursor-pointer select-none border-b border-border/20 last:border-0 transition-colors
+                      ${isActive ? "bg-accent/70" : "hover:bg-muted/40"}
                       ${!item.symbol ? "opacity-40 pointer-events-none" : ""}`}
                     onMouseDown={() => item.symbol && pick(item)}
                     onMouseEnter={() => setActiveIdx(idx)}
                     data-testid={`suggest-${item.symbol}`}
                   >
-                    {/* Left: symbol display name */}
-                    <div className="flex items-center gap-2 min-w-0">
+                    {/* Left: symbol name + optional checkmark */}
+                    <div className="flex items-center gap-0 min-w-0 flex-1">
+                      {renderDisplayName(item)}
                       {alreadyAdded && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span className="ml-1.5 text-[13px] text-muted-foreground/60">✓</span>
                       )}
-                      <span className={`truncate ${alreadyAdded ? "text-muted-foreground" : ""}`}>
-                        {renderDisplay(item)}
-                      </span>
                     </div>
                     {/* Right: expiry label + exchange badge */}
-                    <div className="flex items-center gap-2 shrink-0 ml-3">
+                    <div className="flex items-center gap-2 shrink-0 ml-4">
                       {item.expiry && (
-                        <span className="text-[10px] text-muted-foreground font-medium whitespace-nowrap">{item.expiry}</span>
+                        <span className="text-[10px] text-muted-foreground/70 font-normal whitespace-nowrap tracking-wide">
+                          {item.expiry}
+                        </span>
                       )}
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-muted/60 text-muted-foreground border border-border/50 whitespace-nowrap">
+                      <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded border border-border/60 bg-muted/40 text-muted-foreground whitespace-nowrap">
                         {item.exchange}
                       </span>
                     </div>
