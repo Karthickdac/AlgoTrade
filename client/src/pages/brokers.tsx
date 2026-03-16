@@ -296,8 +296,28 @@ function PasteTokenDialog({ conn, broker, isActive }: { conn: BrokerConnection; 
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
   const [tokenError, setTokenError] = useState<string | null>(null);
+  const [loginUrl, setLoginUrl] = useState<string | null>(null);
+  const [loginUrlLoading, setLoginUrlLoading] = useState(false);
 
-  const loginUrl = `https://kite.zerodha.com/connect/login?api_key=${conn.apiKey}&v=3`;
+  const fetchLoginUrl = async () => {
+    setLoginUrlLoading(true);
+    try {
+      const res = await apiRequest("GET", `/api/brokers/${conn.id}/login-url`);
+      const data = await res.json();
+      setLoginUrl(data.loginUrl);
+      return data.loginUrl as string;
+    } catch {
+      toast({ title: "Could not fetch login URL", variant: "destructive" });
+      return null;
+    } finally {
+      setLoginUrlLoading(false);
+    }
+  };
+
+  const openZerodhaLogin = async () => {
+    const url = loginUrl ?? await fetchLoginUrl();
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+  };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -327,7 +347,11 @@ function PasteTokenDialog({ conn, broker, isActive }: { conn: BrokerConnection; 
   const isTokenReused = tokenError?.toLowerCase().includes("token");
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setToken(""); setTokenError(null); } }}>
+    <Dialog open={open} onOpenChange={(v) => {
+      setOpen(v);
+      if (v) { setLoginUrl(null); fetchLoginUrl(); }
+      else { setToken(""); setTokenError(null); setLoginUrl(null); }
+    }}>
       <DialogTrigger asChild>
         <Button
           size="sm"
@@ -396,15 +420,15 @@ function PasteTokenDialog({ conn, broker, isActive }: { conn: BrokerConnection; 
           {/* Step 1 */}
           <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 p-3 text-xs space-y-2">
             <p className="font-semibold text-blue-300">Step 1 — Open Zerodha Login</p>
-            <a
-              href={loginUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 text-blue-400 hover:underline font-medium"
+            <button
+              onClick={openZerodhaLogin}
+              disabled={loginUrlLoading}
+              className="flex items-center gap-1.5 text-blue-400 hover:underline font-medium disabled:opacity-60 disabled:cursor-wait"
               data-testid="link-zerodha-login"
             >
-              <ExternalLink className="w-3.5 h-3.5" /> Click here to login to Zerodha
-            </a>
+              <ExternalLink className="w-3.5 h-3.5" />
+              {loginUrlLoading ? "Loading login link…" : "Click here to login to Zerodha"}
+            </button>
             <p className="text-muted-foreground">Login with your Zerodha credentials. You'll be redirected back after login.</p>
           </div>
 
