@@ -47,6 +47,14 @@ function parseSymbol(sym: string, exchange: string): { name: string; badge?: str
 }
 
 // ── Symbol Autocomplete Component ──────────────────────────────────────────────
+interface InstrumentSuggestion {
+  symbol: string;
+  display: string;
+  expiry: string;
+  isWeekly: boolean;
+  exchange: string;
+}
+
 interface SymbolInputProps {
   value: string;
   exchange: string;
@@ -56,9 +64,10 @@ interface SymbolInputProps {
   className?: string;
   placeholder?: string;
   testId?: string;
+  existingSymbols?: string[];
 }
 
-function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, placeholder, testId }: SymbolInputProps) {
+function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, placeholder, testId, existingSymbols = [] }: SymbolInputProps) {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
   const [debouncedQ, setDebouncedQ] = useState("");
@@ -67,11 +76,11 @@ function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, 
 
   useEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setDebouncedQ(value), 280);
+    timerRef.current = setTimeout(() => setDebouncedQ(value), 260);
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
   }, [value]);
 
-  const { data: suggestions = [], isFetching } = useQuery<string[]>({
+  const { data: suggestions = [], isFetching } = useQuery<InstrumentSuggestion[]>({
     queryKey: ["/api/instruments/search", debouncedQ, exchange],
     queryFn: async () => {
       if (debouncedQ.length < 2) return [];
@@ -79,8 +88,10 @@ function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, 
       return r.json();
     },
     enabled: debouncedQ.length >= 2,
-    staleTime: 30000,
+    staleTime: 20000,
   });
+
+  const existingSet = new Set(existingSymbols);
 
   useEffect(() => {
     if (suggestions.length > 0 && value.length >= 2) setOpen(true);
@@ -96,9 +107,10 @@ function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, 
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const pick = useCallback((sym: string) => {
-    onChange(sym);
-    if (onSelect) onSelect(sym);
+  const pick = useCallback((item: InstrumentSuggestion) => {
+    if (!item.symbol) return;
+    onChange(item.symbol);
+    if (onSelect) onSelect(item.symbol);
     setOpen(false);
     setActiveIdx(-1);
   }, [onChange, onSelect]);
@@ -112,10 +124,23 @@ function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, 
     else if (e.key === "ArrowUp") { e.preventDefault(); setActiveIdx(i => Math.max(i - 1, -1)); }
     else if (e.key === "Enter") {
       e.preventDefault();
-      if (activeIdx >= 0 && suggestions[activeIdx]) pick(suggestions[activeIdx]);
+      if (activeIdx >= 0 && suggestions[activeIdx]?.symbol) pick(suggestions[activeIdx]);
       else { setOpen(false); onEnter?.(); }
     } else if (e.key === "Escape") { setOpen(false); setActiveIdx(-1); }
   };
+
+  // Render human-readable display name with superscript "W" for weekly
+  function renderDisplay(item: InstrumentSuggestion) {
+    if (!item.isWeekly) return <span className="text-sm font-medium">{item.display}</span>;
+    // Replace " W " with a superscript badge
+    const parts = item.display.split(" W ");
+    if (parts.length !== 2) return <span className="text-sm font-medium">{item.display}</span>;
+    return (
+      <span className="text-sm font-medium">
+        {parts[0]}&nbsp;<sup className="text-[8px] font-bold text-blue-400 align-super">w</sup>&nbsp;{parts[1]}
+      </span>
+    );
+  }
 
   return (
     <div ref={wrapRef} className="relative flex-1">
@@ -131,36 +156,49 @@ function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, 
         spellCheck={false}
       />
       {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-md border border-border bg-popover shadow-lg overflow-hidden">
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-xl border border-border bg-popover shadow-2xl overflow-hidden min-w-[340px]">
           {isFetching && suggestions.length === 0 ? (
-            <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
               <Loader2 className="w-3 h-3 animate-spin" /> Searching…
             </div>
-          ) : (
-            <ul className="max-h-52 overflow-y-auto py-1" role="listbox">
-              {suggestions.map((sym, idx) => (
-                <li
-                  key={sym}
-                  role="option"
-                  aria-selected={idx === activeIdx}
-                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-mono cursor-pointer select-none transition-colors
-                    ${idx === activeIdx ? "bg-accent text-accent-foreground" : "hover:bg-muted"}`}
-                  onMouseDown={() => pick(sym)}
-                  onMouseEnter={() => setActiveIdx(idx)}
-                  data-testid={`suggest-${sym}`}
-                >
-                  <Search className="w-3 h-3 text-muted-foreground shrink-0" />
-                  <span className="truncate">{sym}</span>
-                  {(sym.endsWith("CE") || sym.endsWith("PE")) && (
-                    <Badge
-                      variant="outline"
-                      className={`ml-auto text-[9px] px-1 py-0 shrink-0 ${sym.endsWith("CE") ? "border-emerald-500/50 text-emerald-500" : "border-red-500/50 text-red-500"}`}
-                    >
-                      {sym.endsWith("CE") ? "CE" : "PE"}
-                    </Badge>
-                  )}
-                </li>
-              ))}
+          ) : suggestions.length === 0 ? null : (
+            <ul className="max-h-80 overflow-y-auto divide-y divide-border/20" role="listbox">
+              {suggestions.map((item, idx) => {
+                const alreadyAdded = existingSet.has(item.symbol);
+                const isActive = idx === activeIdx;
+                return (
+                  <li
+                    key={item.symbol || idx}
+                    role="option"
+                    aria-selected={isActive}
+                    className={`flex items-center justify-between px-4 py-2.5 cursor-pointer select-none transition-colors
+                      ${isActive ? "bg-accent" : "hover:bg-muted/60"}
+                      ${!item.symbol ? "opacity-40 pointer-events-none" : ""}`}
+                    onMouseDown={() => item.symbol && pick(item)}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    data-testid={`suggest-${item.symbol}`}
+                  >
+                    {/* Left: symbol display name */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      {alreadyAdded && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      )}
+                      <span className={`truncate ${alreadyAdded ? "text-muted-foreground" : ""}`}>
+                        {renderDisplay(item)}
+                      </span>
+                    </div>
+                    {/* Right: expiry label + exchange badge */}
+                    <div className="flex items-center gap-2 shrink-0 ml-3">
+                      {item.expiry && (
+                        <span className="text-[10px] text-muted-foreground font-medium whitespace-nowrap">{item.expiry}</span>
+                      )}
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-muted/60 text-muted-foreground border border-border/50 whitespace-nowrap">
+                        {item.exchange}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -374,6 +412,7 @@ export default function OrdersPage() {
                 onChange={v => { setAddSymbol(v); setWlFilter(""); }}
                 onEnter={handleAddToWatchlist}
                 testId="input-watchlist-symbol"
+                existingSymbols={quotes.map(q => q.tradingsymbol)}
               />
               <kbd className="hidden sm:inline-flex text-[9px] font-mono bg-muted border border-border/60 rounded px-1.5 py-0.5 text-muted-foreground shrink-0">
                 Ctrl K
