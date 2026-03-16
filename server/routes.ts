@@ -1422,6 +1422,17 @@ export async function registerRoutes(
     return { ...conn, apiKey: conn.apiKey, accessToken: conn.accessToken };
   }
 
+  // ─── NSE MARKET SCREENER ─────────────────────────────────────────────────────
+  app.get("/api/nse/screener", requireAuth, async (req, res) => {
+    try {
+      const stocks = await nse.getNseScreener();
+      res.json(stocks);
+    } catch (err: any) {
+      console.error("Screener error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // ─── INSTRUMENT SEARCH / AUTOCOMPLETE ───────────────────────────────────────
   app.get("/api/instruments/search", requireAuth, (req, res) => {
     const q = String(req.query.q || "").trim().toUpperCase();
