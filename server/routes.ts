@@ -426,34 +426,49 @@ export async function registerRoutes(
     const user = req.user as any;
     const items = await storage.getWatchlist(user.id);
     if (items.length === 0) return res.json([]);
+
     const conn = await getActiveZerodhaConnection(user.id);
-    if (!conn) {
-      return res.json(items.map(i => ({ ...i, ltp: null, change: null, changePct: null, high: null, low: null, open: null })));
+    const quoteMap: Record<string, { ltp: number; change: number; changePct: number; open: number | null; high: number | null; low: number | null }> = {};
+
+    // Try Zerodha for all items if connected
+    if (conn) {
+      try {
+        const instruments = items.map(i => `${i.exchange}:${i.tradingsymbol}`);
+        const ltpData = await zerodha.getLTP(conn.apiKey, conn.accessToken!, instruments);
+        for (const i of items) {
+          const key = `${i.exchange}:${i.tradingsymbol}`;
+          const q = ltpData[key] || {};
+          if (q.last_price != null) {
+            const ltp = q.last_price;
+            const close = q.ohlc?.close ?? ltp;
+            const change = ltp - close;
+            const changePct = close !== 0 ? (change / close) * 100 : 0;
+            quoteMap[key] = { ltp, change, changePct, open: q.ohlc?.open ?? null, high: q.ohlc?.high ?? null, low: q.ohlc?.low ?? null };
+          }
+        }
+      } catch {}
     }
-    try {
-      const instruments = items.map(i => `${i.exchange}:${i.tradingsymbol}`);
-      const ltpData = await zerodha.getLTP(conn.apiKey, conn.accessToken!, instruments);
-      const quotes = items.map(i => {
-        const key = `${i.exchange}:${i.tradingsymbol}`;
-        const q = ltpData[key] || {};
-        const ltp = q.last_price ?? null;
-        const close = q.ohlc?.close ?? null;
-        const change = (ltp != null && close != null) ? ltp - close : null;
-        const changePct = (change != null && close != null && close !== 0) ? (change / close) * 100 : null;
-        return {
-          ...i,
-          ltp,
-          change,
-          changePct,
-          open: q.ohlc?.open ?? null,
-          high: q.ohlc?.high ?? null,
-          low: q.ohlc?.low ?? null,
-        };
-      });
-      res.json(quotes);
-    } catch (err: any) {
-      res.json(items.map(i => ({ ...i, ltp: null, change: null, changePct: null })));
+
+    // For NSE/BSE equity items not yet priced, use Yahoo Finance
+    const equityItems = items.filter(i =>
+      (i.exchange === "NSE" || i.exchange === "BSE") &&
+      !quoteMap[`${i.exchange}:${i.tradingsymbol}`]
+    );
+    if (equityItems.length > 0) {
+      await Promise.allSettled(equityItems.map(async item => {
+        try {
+          const q = await nse.getStockQuote(item.tradingsymbol);
+          if (q) quoteMap[`${item.exchange}:${item.tradingsymbol}`] = q;
+        } catch {}
+      }));
     }
+
+    const quotes = items.map(i => {
+      const key = `${i.exchange}:${i.tradingsymbol}`;
+      const q = quoteMap[key];
+      return { ...i, ltp: q?.ltp ?? null, change: q?.change ?? null, changePct: q?.changePct ?? null, open: q?.open ?? null, high: q?.high ?? null, low: q?.low ?? null };
+    });
+    res.json(quotes);
   });
 
   async function getActiveBrokerAdapter(userId: string) {

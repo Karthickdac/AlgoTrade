@@ -286,6 +286,36 @@ export async function getNseScreener(): Promise<NseStock[]> {
   return stocks;
 }
 
+// ─── Single stock quote lookup (for watchlist equity fallback) ────────────────
+
+const NSE_SYMBOL_TO_YAHOO = new Map(NSE_STOCKS.map(([sym,,,yahoo]) => [sym, yahoo]));
+
+export async function getStockQuote(nseSymbol: string): Promise<{ ltp: number; change: number; changePct: number; open: number; high: number; low: number; prevClose: number; volume: number } | null> {
+  const yahoo = NSE_SYMBOL_TO_YAHOO.get(nseSymbol.toUpperCase()) ?? `${nseSymbol.toUpperCase()}.NS`;
+  try {
+    const url = `${YAHOO_BASE}/v8/finance/chart/${encodeURIComponent(yahoo)}?interval=1d&range=1d&includePrePost=false`;
+    const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(7000) });
+    if (!res.ok) return null;
+    const json = await res.json() as any;
+    const meta = json?.chart?.result?.[0]?.meta;
+    if (!meta) return null;
+    const ltp = meta.regularMarketPrice ?? 0;
+    const prevClose = meta.chartPreviousClose ?? meta.previousClose ?? ltp;
+    const change = ltp - prevClose;
+    const changePct = prevClose !== 0 ? (change / prevClose) * 100 : 0;
+    return {
+      ltp, change, changePct,
+      open: meta.regularMarketOpen ?? prevClose,
+      high: meta.regularMarketDayHigh ?? ltp,
+      low: meta.regularMarketDayLow ?? ltp,
+      prevClose,
+      volume: meta.regularMarketVolume ?? 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const SYMBOL_MAP: Record<string, { yahoo: string; exchange: string }> = {
   "NIFTY 50":      { yahoo: "^NSEI",        exchange: "NSE" },
   "NIFTY BANK":    { yahoo: "^NSEBANK",     exchange: "NSE" },
