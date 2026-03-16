@@ -20,6 +20,16 @@ A full-stack autonomous algorithmic trading platform for Nifty and BankNifty wit
 - `server/backtest.ts` - Strategy backtesting engine (technical indicators + trade simulation)
 - `shared/schema.ts` - Shared Drizzle schemas and Zod validation
 
+## AI Analytics Engine
+- Endpoint: `GET /api/analytics/signals` — returns full analytics for NIFTY 50 and NIFTY BANK
+- 13 indicators computed from 1-year daily candles: RSI(14), MACD(12,26,9), MACD Histogram, EMA Trend(9/21/50), EMA Crossover(9/21), Bollinger Bands(20,2), Supertrend(10,3), VWAP, Stochastic(14,3), ADX(14), CCI(20), Williams %R(14), OBV Trend
+- Each indicator gets individual signal: BUY / SELL / NEUTRAL with weighted contribution
+- Weighted AI score: −100 (STRONG SELL) to +100 (STRONG BUY)
+- Recommendation: STRONG BUY / BUY / NEUTRAL / SELL / STRONG SELL
+- Results cached 2 minutes server-side to avoid hitting Yahoo Finance rate limits
+- One-click trade: AI suggests a Nifty/BankNifty futures contract, user clicks BUY/SELL to place via Zerodha instantly
+- Live Trade page: Tabs for NIFTY 50 / NIFTY BANK, score gauge, buy/sell counts, full indicator grid, one-click execution panel
+
 ## Key Features
 - Session-based authentication with login/register
 - Zerodha Kite Connect OAuth integration (live broker data, no mock data)

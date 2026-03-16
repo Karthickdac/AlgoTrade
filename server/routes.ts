@@ -10,6 +10,7 @@ import { TRACKED_INSTRUMENTS } from "./zerodha";
 import * as nse from "./nse";
 import { getBrokerAdapter, connectBrokerDirect, SUPPORTED_BROKERS } from "./broker-adapter";
 import { runBacktest, generateSignals, DEFAULT_PARAMS, type Candle } from "./backtest";
+import { computeAnalytics } from "./analytics";
 
 let schedulerStarted = false;
 
@@ -834,6 +835,49 @@ export async function registerRoutes(
     } catch (err: any) {
       res.json([]);
     }
+  });
+
+  // ── AI ANALYTICS ─────────────────────────────────────────────
+  const analyticsCache: Map<string, { data: any; ts: number }> = new Map();
+
+  app.get("/api/analytics/signals", requireAuth, async (req, res) => {
+    const symbols = ["NIFTY 50", "NIFTY BANK"];
+    const results: any[] = [];
+
+    for (const sym of symbols) {
+      const cacheKey = sym;
+      const cached = analyticsCache.get(cacheKey);
+      // Cache for 2 minutes
+      if (cached && Date.now() - cached.ts < 120_000) {
+        results.push(cached.data);
+        continue;
+      }
+      try {
+        const candles = await nse.getNseCandles(sym, "day");
+        if (candles.length < 50) {
+          results.push({ symbol: sym, error: "Not enough historical data" });
+          continue;
+        }
+        // Get latest LTP
+        let ltp = candles[candles.length - 1].close;
+        try {
+          const ticks = await nse.getNseIndexTicks();
+          const tick = ticks.find(t => t.symbol === sym);
+          if (tick) ltp = tick.ltp;
+        } catch {}
+
+        const mapped: import("./backtest").Candle[] = candles.map(c => ({
+          timestamp: c.timestamp,
+          open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume,
+        }));
+        const analytics = computeAnalytics(sym, mapped, ltp);
+        analyticsCache.set(cacheKey, { data: analytics, ts: Date.now() });
+        results.push(analytics);
+      } catch (err: any) {
+        results.push({ symbol: sym, error: err.message });
+      }
+    }
+    res.json(results);
   });
 
   app.get("/api/market-data/quotes", requireAuth, async (req, res) => {
