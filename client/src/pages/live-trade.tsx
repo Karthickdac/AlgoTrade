@@ -341,12 +341,15 @@ function StrategySignalCard({ sig }: { sig: StrategySignal }) {
 // ── Full Analytics Panel (per symbol tab) ─────────────────────
 function AnalyticsPanel({ a, brokerConnected }: { a: AnalyticsResult; brokerConnected: boolean }) {
   const [showAllInd, setShowAllInd] = useState(false);
-  const visInd = showAllInd ? a.indicators : a.indicators.slice(0, 8);
+  const indicators = a.indicators ?? [];
+  const optionsStrategies = a.optionsStrategies ?? [];
+  const strategySignals = a.strategySignals ?? [];
+  const visInd = showAllInd ? indicators : indicators.slice(0, 8);
   const isBull = a.aiScore >= 25, isBear = a.aiScore <= -25;
 
-  if (a.error) return (
+  if (a.error || !a.recommendation) return (
     <div className="flex items-center justify-center py-12 text-muted-foreground gap-2 text-sm">
-      <AlertCircle className="w-5 h-5" />{a.error}
+      <AlertCircle className="w-5 h-5" />{a.error ?? "Analytics data not available yet — try refreshing."}
     </div>
   );
 
@@ -358,20 +361,20 @@ function AnalyticsPanel({ a, brokerConnected }: { a: AnalyticsResult; brokerConn
           <div className="flex items-center gap-3 flex-wrap">
             <RecommBadge rec={a.recommendation} />
             <span className="text-xs text-muted-foreground">
-              HV: {(a.hv * 100).toFixed(1)}% · {new Date(a.timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+              HV: {((a.hv ?? 0) * 100).toFixed(1)}% · {new Date(a.timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
             </span>
           </div>
           <ScoreGauge score={a.aiScore} />
           <div className="flex items-center gap-4 text-sm">
-            <span className="flex items-center gap-1.5 text-emerald-400 font-medium"><CheckCircle2 className="w-4 h-4" />{a.buySignals} Buy</span>
-            <span className="flex items-center gap-1.5 text-red-400 font-medium"><AlertTriangle className="w-4 h-4" />{a.sellSignals} Sell</span>
-            <span className="flex items-center gap-1.5 text-muted-foreground"><Circle className="w-3 h-3" />{a.neutralSignals} Neutral</span>
+            <span className="flex items-center gap-1.5 text-emerald-400 font-medium"><CheckCircle2 className="w-4 h-4" />{a.buySignals ?? 0} Buy</span>
+            <span className="flex items-center gap-1.5 text-red-400 font-medium"><AlertTriangle className="w-4 h-4" />{a.sellSignals ?? 0} Sell</span>
+            <span className="flex items-center gap-1.5 text-muted-foreground"><Circle className="w-3 h-3" />{a.neutralSignals ?? 0} Neutral</span>
           </div>
         </div>
         <div className="flex flex-col items-end gap-1 shrink-0">
           <p className="text-2xl font-bold tabular-nums">₹{r2(a.ltp)}</p>
-          <p className="text-xs text-muted-foreground">EMA9 {a.trend.ema9.toFixed(0)} · EMA50 {a.trend.ema50.toFixed(0)}</p>
-          <p className="text-xs text-muted-foreground">VWAP ₹{a.trend.vwap.toFixed(0)} · ATR {a.trend.atr.toFixed(0)}</p>
+          <p className="text-xs text-muted-foreground">EMA9 {a.trend?.ema9?.toFixed(0) ?? "—"} · EMA50 {a.trend?.ema50?.toFixed(0) ?? "—"}</p>
+          <p className="text-xs text-muted-foreground">VWAP ₹{a.trend?.vwap?.toFixed(0) ?? "—"} · ATR {a.trend?.atr?.toFixed(0) ?? "—"}</p>
         </div>
       </div>
 
@@ -380,13 +383,13 @@ function AnalyticsPanel({ a, brokerConnected }: { a: AnalyticsResult; brokerConn
         <h3 className="text-sm font-bold mb-3 flex items-center gap-2">
           <Target className="w-4 h-4 text-primary" />
           Options Strategies
-          <Badge variant="outline" className="text-[10px]">{a.optionsStrategies.length} strategies</Badge>
+          <Badge variant="outline" className="text-[10px]">{optionsStrategies.length} strategies</Badge>
         </h3>
         <div className="space-y-3">
-          {a.optionsStrategies.length === 0 ? (
+          {optionsStrategies.length === 0 ? (
             <div className="text-center py-6 text-muted-foreground text-sm">No strategies available for current market conditions.</div>
           ) : (
-            a.optionsStrategies.map(s => <OptionsStrategyCard key={s.id} strategy={s} brokerConnected={brokerConnected} />)
+            optionsStrategies.map(s => <OptionsStrategyCard key={s.id} strategy={s} brokerConnected={brokerConnected} />)
           )}
         </div>
       </div>
@@ -396,15 +399,15 @@ function AnalyticsPanel({ a, brokerConnected }: { a: AnalyticsResult; brokerConn
         <h3 className="text-sm font-bold mb-3 flex items-center gap-2">
           <Bot className="w-4 h-4 text-primary" />
           Strategy Signals
-          <Badge variant="outline" className="text-[10px]">{a.strategySignals.length} strategies</Badge>
+          <Badge variant="outline" className="text-[10px]">{strategySignals.length} strategies</Badge>
           <div className="ml-auto flex gap-2 text-[11px]">
-            <span className="text-emerald-400 font-medium">{a.strategySignals.filter(s => s.signal === "BULLISH").length} Bullish</span>
+            <span className="text-emerald-400 font-medium">{strategySignals.filter(s => s.signal === "BULLISH").length} Bullish</span>
             <span className="text-muted-foreground">·</span>
-            <span className="text-red-400 font-medium">{a.strategySignals.filter(s => s.signal === "BEARISH").length} Bearish</span>
+            <span className="text-red-400 font-medium">{strategySignals.filter(s => s.signal === "BEARISH").length} Bearish</span>
           </div>
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {a.strategySignals.map(s => <StrategySignalCard key={s.id} sig={s} />)}
+          {strategySignals.map(s => <StrategySignalCard key={s.id} sig={s} />)}
         </div>
       </div>
 
@@ -413,7 +416,7 @@ function AnalyticsPanel({ a, brokerConnected }: { a: AnalyticsResult; brokerConn
         <h3 className="text-sm font-bold mb-3 flex items-center gap-2">
           <BarChart3 className="w-4 h-4 text-primary" />
           Technical Indicators
-          <Badge variant="outline" className="text-[10px]">{a.indicators.length} indicators</Badge>
+          <Badge variant="outline" className="text-[10px]">{indicators.length} indicators</Badge>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {visInd.map(ind => (
@@ -430,9 +433,9 @@ function AnalyticsPanel({ a, brokerConnected }: { a: AnalyticsResult; brokerConn
             </div>
           ))}
         </div>
-        {a.indicators.length > 8 && (
+        {indicators.length > 8 && (
           <Button variant="ghost" size="sm" className="w-full mt-2 text-xs text-muted-foreground h-7" onClick={() => setShowAllInd(v => !v)}>
-            {showAllInd ? <><ChevronUp className="w-3.5 h-3.5 mr-1" />Show less</> : <><ChevronDown className="w-3.5 h-3.5 mr-1" />Show {a.indicators.length - 8} more</>}
+            {showAllInd ? <><ChevronUp className="w-3.5 h-3.5 mr-1" />Show less</> : <><ChevronDown className="w-3.5 h-3.5 mr-1" />Show {indicators.length - 8} more</>}
           </Button>
         )}
       </div>

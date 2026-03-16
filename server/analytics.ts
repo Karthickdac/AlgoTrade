@@ -914,6 +914,7 @@ function buildStrategySignals(candles: Candle[], ltp: number, symbol: string): S
     const signal   = isRange && lowVol ? "NEUTRAL" as const : isRange ? "NEUTRAL" as const : adx[i] > 30 ? (stRes.trend[i] === 1 ? "BULLISH" as const : "BEARISH" as const) : "NEUTRAL" as const;
     const strength = isRange && lowVol ? "STRONG" as const : isRange ? "MODERATE" as const : "WEAK" as const;
     const step2    = symbol.includes("BANK") ? 100 : 50;
+    const atmLevel = Math.round(ltp / step2) * step2;
     signals.push({
       id: "iron_condor", name: "Iron Condor Zone", type: "Options Selling",
       signal, strength,
@@ -926,7 +927,7 @@ function buildStrategySignals(candles: Candle[], ltp: number, symbol: string): S
       stopLoss: null,
       target: null,
       rr: "1:1 (defined risk)",
-      reasoning: `ADX ${adx[i].toFixed(1)} — market is ${isRange ? "range-bound (ideal for iron condor)" : "trending (avoid iron condor)"}. BB width ${bandW.toFixed(1)}% — volatility ${lowVol ? "compressed (premium selling opportunity)" : "elevated (wait for compression)"}. Sell ${atm - step2}PE / ${atm + step2}CE zone.`,
+      reasoning: `ADX ${adx[i].toFixed(1)} — market is ${isRange ? "range-bound (ideal for iron condor)" : "trending (avoid iron condor)"}. BB width ${bandW.toFixed(1)}% — volatility ${lowVol ? "compressed (premium selling opportunity)" : "elevated (wait for compression)"}. Sell ${atmLevel - step2}PE / ${atmLevel + step2}CE zone.`,
     });
   }
 
