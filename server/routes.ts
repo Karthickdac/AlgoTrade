@@ -1422,6 +1422,180 @@ export async function registerRoutes(
     return { ...conn, apiKey: conn.apiKey, accessToken: conn.accessToken };
   }
 
+  // ─── INSTRUMENT SEARCH / AUTOCOMPLETE ───────────────────────────────────────
+  app.get("/api/instruments/search", requireAuth, (req, res) => {
+    const q = String(req.query.q || "").trim().toUpperCase();
+    const exchange = String(req.query.exchange || "NFO").toUpperCase();
+
+    if (q.length < 2) return res.json([]);
+
+    const suggestions: string[] = [];
+
+    if (exchange === "NFO" || exchange === "BFO") {
+      const base = exchange === "BFO" ? "SENSEX" : null;
+      // Compute IST now
+      const now = new Date(Date.now() + 5.5 * 3600000);
+      const monthCodes = ["1","2","3","4","5","6","7","8","9","O","N","D"];
+      const monthNames = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+
+      // find next N Thursdays and last-Thursday-of-month
+      function nextThursdays(fromDate: Date, count: number): Date[] {
+        const results: Date[] = [];
+        const d = new Date(fromDate);
+        d.setHours(0,0,0,0);
+        if (d.getDay() === 4) d.setDate(d.getDate() + 1); // if today is Thursday, move to next
+        while (results.length < count) {
+          if (d.getDay() === 4) results.push(new Date(d));
+          d.setDate(d.getDate() + 1);
+        }
+        return results;
+      }
+
+      function lastThursdayOfMonth(year: number, month: number): Date {
+        const d = new Date(year, month + 1, 0); // last day of month
+        while (d.getDay() !== 4) d.setDate(d.getDate() - 1);
+        return d;
+      }
+
+      const weeklyExpiries = nextThursdays(now, 5);
+      // monthly expiries: current month and next 2 months
+      const monthlyExpiries: Date[] = [];
+      for (let i = 0; i < 3; i++) {
+        const m = (now.getMonth() + i) % 12;
+        const y = now.getFullYear() + Math.floor((now.getMonth() + i) / 12);
+        monthlyExpiries.push(lastThursdayOfMonth(y, m));
+      }
+
+      function pad2(n: number) { return String(n).padStart(2, "0"); }
+
+      function weeklySymbol(base: string, date: Date, strike: number, opt: "CE"|"PE") {
+        const yy = String(date.getFullYear()).slice(-2);
+        const mc = monthCodes[date.getMonth()];
+        const dd = pad2(date.getDate());
+        return `${base}${yy}${mc}${dd}${strike}${opt}`;
+      }
+
+      function monthlySymbol(base: string, date: Date, strike: number, opt: "CE"|"PE") {
+        const yy = String(date.getFullYear()).slice(-2);
+        const mon = monthNames[date.getMonth()];
+        return `${base}${yy}${mon}${strike}${opt}`;
+      }
+
+      const bases = base ? [base] : ["NIFTY", "BANKNIFTY"];
+      const strikeSteps: Record<string, number> = { NIFTY: 50, BANKNIFTY: 100, SENSEX: 100 };
+
+      // Try to parse query as a strike number
+      const numMatch = q.match(/^(\d{4,6})$/);
+      // Try to parse query as partial symbol like "NIFTY26317" or "NIFTY"
+      const symMatch = q.match(/^(NIFTY|BANKNIFTY|SENSEX)(.*)$/);
+
+      if (numMatch) {
+        const strike = parseInt(numMatch[1]);
+        for (const b of bases) {
+          const step = strikeSteps[b] || 50;
+          const roundedStrike = Math.round(strike / step) * step;
+          const strikes = [roundedStrike - step, roundedStrike, roundedStrike + step].filter(s => s > 0);
+          for (const s of strikes) {
+            // Weekly (nearest 3)
+            for (const exp of weeklyExpiries.slice(0, 3)) {
+              const weeklyLT = lastThursdayOfMonth(exp.getFullYear(), exp.getMonth());
+              const isMonthly = exp.getDate() === weeklyLT.getDate() && exp.getMonth() === weeklyLT.getMonth();
+              if (!isMonthly) {
+                suggestions.push(weeklySymbol(b, exp, s, "CE"));
+                suggestions.push(weeklySymbol(b, exp, s, "PE"));
+              }
+            }
+            // Monthly (nearest 2)
+            for (const exp of monthlyExpiries.slice(0, 2)) {
+              suggestions.push(monthlySymbol(b, exp, s, "CE"));
+              suggestions.push(monthlySymbol(b, exp, s, "PE"));
+            }
+          }
+        }
+      } else if (symMatch) {
+        const symBase = symMatch[1];
+        const step = strikeSteps[symBase] || 50;
+        // Suggest current weekly + monthly for this base with the suffix they typed
+        const suffix = symMatch[2];
+        const isMonthlyPattern = /^\d{2}[A-Z]{3}/.test(suffix);
+        const isWeeklyPattern = /^\d{2}[1-9ONDond]/.test(suffix);
+        // If partial, generate suggestions matching prefix
+        const possibleSyms: string[] = [];
+        for (const s of [0]) { // placeholder loop
+          for (const exp of weeklyExpiries.slice(0, 3)) {
+            const weeklyLT = lastThursdayOfMonth(exp.getFullYear(), exp.getMonth());
+            const isMonthly = exp.getDate() === weeklyLT.getDate() && exp.getMonth() === weeklyLT.getMonth();
+            if (!isMonthly && !isMonthlyPattern) {
+              const yy = String(exp.getFullYear()).slice(-2);
+              const mc = monthCodes[exp.getMonth()];
+              const dd = pad2(exp.getDate());
+              const prefix = `${symBase}${yy}${mc}${dd}`;
+              if (prefix.startsWith(q) || q.startsWith(prefix)) {
+                // extract remaining (strike+CE/PE) from the query
+                const rest = q.slice(prefix.length);
+                const strikeNum = parseInt(rest);
+                if (!isNaN(strikeNum) && strikeNum > 0) {
+                  const rounded = Math.round(strikeNum / step) * step;
+                  possibleSyms.push(`${prefix}${rounded}CE`, `${prefix}${rounded}PE`);
+                  possibleSyms.push(`${prefix}${rounded + step}CE`, `${prefix}${rounded + step}PE`);
+                  possibleSyms.push(`${prefix}${rounded - step}CE`, `${prefix}${rounded - step}PE`);
+                } else {
+                  // just suggest the prefix with common strikes from LTP range
+                  // return the prefix so user knows they're on the right track
+                  possibleSyms.push(`${prefix}[STRIKE]CE`, `${prefix}[STRIKE]PE`);
+                }
+              }
+            }
+          }
+          for (const exp of monthlyExpiries.slice(0, 2)) {
+            if (!isWeeklyPattern) {
+              const yy = String(exp.getFullYear()).slice(-2);
+              const mon = monthNames[exp.getMonth()];
+              const prefix = `${symBase}${yy}${mon}`;
+              if (prefix.startsWith(q) || q.startsWith(prefix)) {
+                const rest = q.slice(prefix.length);
+                const strikeNum = parseInt(rest);
+                if (!isNaN(strikeNum) && strikeNum > 0) {
+                  const rounded = Math.round(strikeNum / step) * step;
+                  possibleSyms.push(`${prefix}${rounded}CE`, `${prefix}${rounded}PE`);
+                  possibleSyms.push(`${prefix}${rounded + step}CE`, `${prefix}${rounded + step}PE`);
+                  possibleSyms.push(`${prefix}${rounded - step}CE`, `${prefix}${rounded - step}PE`);
+                }
+              }
+            }
+          }
+        }
+        suggestions.push(...possibleSyms.filter(s => !s.includes("[STRIKE]")));
+      }
+    } else if (exchange === "NSE") {
+      const NSE_POPULAR = [
+        "RELIANCE","TCS","INFY","HDFCBANK","ICICIBANK","SBIN","WIPRO","BAJFINANCE",
+        "HINDUNILVR","ITC","KOTAKBANK","LT","HCLTECH","AXISBANK","MARUTI","TITAN",
+        "ASIANPAINT","TECHM","SUNPHARMA","POWERGRID","NTPC","ULTRACEMCO","COALINDIA",
+        "ONGC","BPCL","GRASIM","TATAMOTORS","TATASTEEL","JSWSTEEL","ADANIENT",
+        "ADANIPORTS","DIVISLAB","DRREDDY","CIPLA","EICHERMOT","APOLLOHOSP",
+        "BAJAJ-AUTO","BAJAJFINSV","BRITANNIA","HEROMOTOCO","M&M","NESTLEIND",
+        "TATACONSUM","UPL","VEDL","HINDALCO","INDUSINDBK","HDFCLIFE","SBILIFE",
+        "NIFTY","BANKNIFTY","FINNIFTY","SENSEX",
+      ];
+      suggestions.push(...NSE_POPULAR.filter(s => s.startsWith(q)));
+    } else if (exchange === "MCX") {
+      const MCX_POPULAR = ["GOLD","GOLDM","SILVER","SILVERMIC","CRUDEOIL","NATURALGAS","COPPER","ZINC","ALUMINIUM","LEAD","NICKEL"];
+      suggestions.push(...MCX_POPULAR.filter(s => s.startsWith(q)));
+    } else if (exchange === "CDS") {
+      const CDS_POPULAR = ["USDINR","EURINR","GBPINR","JPYINR"];
+      suggestions.push(...CDS_POPULAR.filter(s => s.startsWith(q)));
+    } else if (exchange === "BSE") {
+      const BSE_POPULAR = ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","HINDUNILVR","SBIN","BHARTIARTL","ITC","LT","WIPRO","AXISBANK","ULTRACEMCO","BAJFINANCE","KOTAKBANK"];
+      suggestions.push(...BSE_POPULAR.filter(s => s.startsWith(q)));
+    }
+
+    // deduplicate — suggestions are already filtered by the generation logic above
+    const deduped = [...new Set(suggestions)].slice(0, 15);
+
+    res.json(deduped);
+  });
+
   function handleZerodhaError(err: any, res: any) {
     console.error("Zerodha API error:", err.message);
     if (err.message?.includes("Token") || err.message?.includes("session")) {

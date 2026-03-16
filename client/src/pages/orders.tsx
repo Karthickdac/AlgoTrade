@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,9 +13,132 @@ import {
   BookOpen, Plus, Trash2, TrendingUp, TrendingDown,
   ArrowUpRight, ArrowDownRight, RefreshCw, Circle,
   ShoppingCart, Activity, Clock, CheckCircle2, XCircle,
-  AlertCircle, Loader2,
+  AlertCircle, Loader2, Search,
 } from "lucide-react";
 import type { WatchlistItem } from "@shared/schema";
+
+// ── Symbol Autocomplete Component ──────────────────────────────────────────────
+interface SymbolInputProps {
+  value: string;
+  exchange: string;
+  onChange: (v: string) => void;
+  onSelect?: (v: string) => void;
+  onEnter?: () => void;
+  className?: string;
+  placeholder?: string;
+  testId?: string;
+}
+
+function SymbolInput({ value, exchange, onChange, onSelect, onEnter, className, placeholder, testId }: SymbolInputProps) {
+  const [open, setOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setDebouncedQ(value), 280);
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [value]);
+
+  const { data: suggestions = [], isFetching } = useQuery<string[]>({
+    queryKey: ["/api/instruments/search", debouncedQ, exchange],
+    queryFn: async () => {
+      if (debouncedQ.length < 2) return [];
+      const r = await fetch(`/api/instruments/search?q=${encodeURIComponent(debouncedQ)}&exchange=${encodeURIComponent(exchange)}`);
+      return r.json();
+    },
+    enabled: debouncedQ.length >= 2,
+    staleTime: 30000,
+  });
+
+  useEffect(() => {
+    if (suggestions.length > 0 && value.length >= 2) setOpen(true);
+    else setOpen(false);
+    setActiveIdx(-1);
+  }, [suggestions, value]);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const pick = useCallback((sym: string) => {
+    onChange(sym);
+    if (onSelect) onSelect(sym);
+    setOpen(false);
+    setActiveIdx(-1);
+  }, [onChange, onSelect]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!open || suggestions.length === 0) {
+      if (e.key === "Enter") { onEnter?.(); }
+      return;
+    }
+    if (e.key === "ArrowDown") { e.preventDefault(); setActiveIdx(i => Math.min(i + 1, suggestions.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActiveIdx(i => Math.max(i - 1, -1)); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (activeIdx >= 0 && suggestions[activeIdx]) pick(suggestions[activeIdx]);
+      else { setOpen(false); onEnter?.(); }
+    } else if (e.key === "Escape") { setOpen(false); setActiveIdx(-1); }
+  };
+
+  return (
+    <div ref={wrapRef} className="relative flex-1">
+      <Input
+        className={className}
+        placeholder={placeholder}
+        value={value}
+        onChange={e => { onChange(e.target.value.toUpperCase()); setOpen(true); }}
+        onKeyDown={handleKeyDown}
+        onFocus={() => { if (suggestions.length > 0 && value.length >= 2) setOpen(true); }}
+        data-testid={testId}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      {open && (
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-md border border-border bg-popover shadow-lg overflow-hidden">
+          {isFetching && suggestions.length === 0 ? (
+            <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+              <Loader2 className="w-3 h-3 animate-spin" /> Searching…
+            </div>
+          ) : (
+            <ul className="max-h-52 overflow-y-auto py-1" role="listbox">
+              {suggestions.map((sym, idx) => (
+                <li
+                  key={sym}
+                  role="option"
+                  aria-selected={idx === activeIdx}
+                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-mono cursor-pointer select-none transition-colors
+                    ${idx === activeIdx ? "bg-accent text-accent-foreground" : "hover:bg-muted"}`}
+                  onMouseDown={() => pick(sym)}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  data-testid={`suggest-${sym}`}
+                >
+                  <Search className="w-3 h-3 text-muted-foreground shrink-0" />
+                  <span className="truncate">{sym}</span>
+                  {(sym.endsWith("CE") || sym.endsWith("PE")) && (
+                    <Badge
+                      variant="outline"
+                      className={`ml-auto text-[9px] px-1 py-0 shrink-0 ${sym.endsWith("CE") ? "border-emerald-500/50 text-emerald-500" : "border-red-500/50 text-red-500"}`}
+                    >
+                      {sym.endsWith("CE") ? "CE" : "PE"}
+                    </Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface Quote extends WatchlistItem {
   ltp: number | null;
@@ -213,13 +336,14 @@ export default function OrdersPage() {
                     <SelectItem value="CDS">CDS</SelectItem>
                   </SelectContent>
                 </Select>
-                <Input
-                  className="h-8 text-xs font-mono flex-1"
-                  placeholder="e.g. NIFTY2631024350CE"
+                <SymbolInput
+                  className="h-8 text-xs font-mono"
+                  placeholder="Symbol or strike, e.g. 23100"
                   value={addSymbol}
-                  onChange={e => setAddSymbol(e.target.value.toUpperCase())}
-                  onKeyDown={e => e.key === "Enter" && handleAddToWatchlist()}
-                  data-testid="input-watchlist-symbol"
+                  exchange={addExchange}
+                  onChange={setAddSymbol}
+                  onEnter={handleAddToWatchlist}
+                  testId="input-watchlist-symbol"
                 />
                 <Button size="icon" className="h-8 w-8 shrink-0" onClick={handleAddToWatchlist} disabled={addMutation.isPending} data-testid="button-add-watchlist">
                   {addMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
@@ -318,12 +442,13 @@ export default function OrdersPage() {
                 {/* Symbol */}
                 <div className="lg:col-span-2 space-y-1.5">
                   <Label className="text-xs">Symbol</Label>
-                  <Input
+                  <SymbolInput
                     className="font-mono text-sm h-9"
-                    placeholder="e.g. NIFTY2631024350CE"
+                    placeholder="Symbol or strike, e.g. 23100"
                     value={form.tradingsymbol}
-                    onChange={e => setForm(f => ({ ...f, tradingsymbol: e.target.value.toUpperCase() }))}
-                    data-testid="input-order-symbol"
+                    exchange={form.exchange}
+                    onChange={v => setForm(f => ({ ...f, tradingsymbol: v }))}
+                    testId="input-order-symbol"
                   />
                 </div>
 
