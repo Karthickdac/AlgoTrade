@@ -5,6 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import {
   Activity, TrendingUp, TrendingDown, Zap, Plug,
@@ -12,7 +15,7 @@ import {
   Bot, Clock, AlertCircle, ChevronDown, ChevronUp,
   BarChart3, DollarSign, Layers, Brain, ShoppingCart,
   Target, AlertTriangle, CheckCircle2, Loader2,
-  Flame, Shield, Scale, Lock,
+  Flame, Shield, Scale, Lock, X,
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -446,6 +449,44 @@ function AnalyticsPanel({ a, brokerConnected }: { a: AnalyticsResult; brokerConn
 // ── Positions Panel ────────────────────────────────────────────
 function PositionsPanel({ brokerConnected, positions, dbTrades }: { brokerConnected: boolean; positions: any; dbTrades: Trade[] }) {
   const [showClosed, setShowClosed] = useState(false);
+  const [closeDbTrade, setCloseDbTrade] = useState<Trade | null>(null);
+  const [closeDbExitPrice, setCloseDbExitPrice] = useState("");
+  const [closeZerodhaPos, setCloseZerodhaPos] = useState<any | null>(null);
+  const { toast } = useToast();
+
+  const closeDbTradeMutation = useMutation({
+    mutationFn: async ({ id, exitPrice, pnl }: { id: string; exitPrice: number; pnl: number }) =>
+      apiRequest("PATCH", `/api/trades/${id}`, { exitPrice, pnl, status: "closed", exitTime: new Date().toISOString() }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/trades"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      toast({ title: "Position closed", description: "Trade marked as closed successfully." });
+      setCloseDbTrade(null);
+    },
+    onError: () => toast({ title: "Error", description: "Failed to close position.", variant: "destructive" }),
+  });
+
+  const closeZerodhaMutation = useMutation({
+    mutationFn: async (pos: any) => {
+      const side = pos.quantity > 0 ? "SELL" : "BUY";
+      return apiRequest("POST", "/api/zerodha/orders", {
+        tradingsymbol: pos.tradingsymbol,
+        exchange: pos.exchange,
+        transaction_type: side,
+        order_type: "MARKET",
+        quantity: Math.abs(pos.quantity),
+        product: pos.product,
+        validity: "DAY",
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/zerodha/positions"] });
+      toast({ title: "Close order placed", description: "Market order to close position submitted to Zerodha." });
+      setCloseZerodhaPos(null);
+    },
+    onError: (err: any) => toast({ title: "Error", description: err?.message ?? "Failed to place close order.", variant: "destructive" }),
+  });
+
   const net: any[] = positions?.net || [];
   const open = net.filter((p: any) => p.quantity !== 0);
   const closedToday = net.filter((p: any) => p.quantity === 0 && ((p.pnl || 0) !== 0));
@@ -477,6 +518,7 @@ function PositionsPanel({ brokerConnected, positions, dbTrades }: { brokerConnec
                 <th className="text-right py-2.5 px-3 font-medium">Entry</th>
                 <th className="text-right py-2.5 px-3 font-medium">SL</th>
                 <th className="text-right py-2.5 px-3 font-medium">TP</th>
+                <th className="text-right py-2.5 px-3 font-medium">Action</th>
               </tr></thead>
               <tbody>{dbTrades.filter(t => t.status === "open").map((t, idx) => (
                 <tr key={t.id} className="border-b border-border/30 last:border-0" data-testid={`row-db-position-${idx}`}>
@@ -486,6 +528,12 @@ function PositionsPanel({ brokerConnected, positions, dbTrades }: { brokerConnec
                   <td className="py-2.5 px-3 text-right">₹{r2(t.entryPrice ?? 0)}</td>
                   <td className="py-2.5 px-3 text-right text-red-400">{t.stopLoss ? `₹${r2(t.stopLoss)}` : "—"}</td>
                   <td className="py-2.5 px-3 text-right text-emerald-400">{t.takeProfit ? `₹${r2(t.takeProfit)}` : "—"}</td>
+                  <td className="py-2.5 px-3 text-right">
+                    <Button size="sm" variant="destructive" className="h-6 text-[10px] px-2 gap-1" data-testid={`button-close-db-trade-${idx}`}
+                      onClick={() => { setCloseDbTrade(t); setCloseDbExitPrice(String(t.entryPrice ?? "")); }}>
+                      <X className="w-3 h-3" />Close
+                    </Button>
+                  </td>
                 </tr>
               ))}</tbody>
             </table></div>
@@ -536,6 +584,7 @@ function PositionsPanel({ brokerConnected, positions, dbTrades }: { brokerConnec
                 <th className="text-right py-2.5 px-3 font-medium">LTP</th>
                 <th className="text-right py-2.5 px-3 font-medium">Unreal</th>
                 <th className="text-right py-2.5 px-3 font-medium">Total P&L</th>
+                <th className="text-right py-2.5 px-3 font-medium">Action</th>
               </tr></thead>
               <tbody>{open.map((pos: any, idx: number) => {
                 const side = pos.quantity > 0 ? "BUY" : "SELL";
@@ -551,6 +600,12 @@ function PositionsPanel({ brokerConnected, positions, dbTrades }: { brokerConnec
                     <td className="py-3 px-3 text-right tabular-nums font-semibold">₹{r2(pos.last_price ?? 0)}</td>
                     <td className={`py-3 px-3 text-right tabular-nums font-semibold ${pColor(unreal)}`}>{pSign(unreal)}₹{r2(Math.abs(unreal))}</td>
                     <td className={`py-3 px-3 text-right tabular-nums font-bold ${pColor(total)}`}>{pSign(total)}₹{r2(Math.abs(total))}</td>
+                    <td className="py-3 px-3 text-right">
+                      <Button size="sm" variant="destructive" className="h-6 text-[10px] px-2 gap-1" data-testid={`button-close-position-${idx}`}
+                        onClick={() => setCloseZerodhaPos(pos)}>
+                        <X className="w-3 h-3" />Close
+                      </Button>
+                    </td>
                   </tr>
                 );
               })}</tbody>
@@ -590,6 +645,114 @@ function PositionsPanel({ brokerConnected, positions, dbTrades }: { brokerConnec
           )}
         </Card>
       )}
+
+      {/* ── Close DB Trade Dialog ─────────────────────── */}
+      <Dialog open={!!closeDbTrade} onOpenChange={open => { if (!open) setCloseDbTrade(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><X className="w-4 h-4 text-red-400" />Close Position</DialogTitle>
+            <DialogDescription>
+              {closeDbTrade && <>Close <strong>{closeDbTrade.symbol}</strong> · {closeDbTrade.side} {closeDbTrade.quantity} lots @ entry ₹{r2(closeDbTrade.entryPrice ?? 0)}</>}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Exit Price (₹)</Label>
+              <Input
+                type="number"
+                step="0.05"
+                value={closeDbExitPrice}
+                onChange={e => setCloseDbExitPrice(e.target.value)}
+                placeholder="Enter exit price"
+                className="h-8 text-sm"
+                data-testid="input-close-exit-price"
+              />
+            </div>
+            {closeDbTrade && closeDbExitPrice && !isNaN(Number(closeDbExitPrice)) && (
+              <div className="rounded-md bg-muted/40 border border-border/60 p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Entry</span>
+                  <span>₹{r2(closeDbTrade.entryPrice ?? 0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Exit</span>
+                  <span>₹{r2(Number(closeDbExitPrice))}</span>
+                </div>
+                <div className="flex justify-between font-semibold border-t border-border/40 pt-1 mt-1">
+                  <span className="text-muted-foreground">Estimated P&L</span>
+                  {(() => {
+                    const exit = Number(closeDbExitPrice);
+                    const entry = closeDbTrade.entryPrice ?? 0;
+                    const qty = closeDbTrade.quantity ?? 1;
+                    const pnl = closeDbTrade.side === "BUY" ? (exit - entry) * qty : (entry - exit) * qty;
+                    return <span className={pnl >= 0 ? "text-emerald-400" : "text-red-400"}>{pnl >= 0 ? "+" : "−"}₹{r2(Math.abs(pnl))}</span>;
+                  })()}
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => setCloseDbTrade(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              data-testid="button-confirm-close-trade"
+              disabled={!closeDbExitPrice || isNaN(Number(closeDbExitPrice)) || closeDbTradeMutation.isPending}
+              onClick={() => {
+                if (!closeDbTrade || !closeDbExitPrice) return;
+                const exit = Number(closeDbExitPrice);
+                const entry = closeDbTrade.entryPrice ?? 0;
+                const qty = closeDbTrade.quantity ?? 1;
+                const pnl = closeDbTrade.side === "BUY" ? (exit - entry) * qty : (entry - exit) * qty;
+                closeDbTradeMutation.mutate({ id: String(closeDbTrade.id), exitPrice: exit, pnl });
+              }}
+            >
+              {closeDbTradeMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+              Confirm Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Close Zerodha Position Dialog ─────────────── */}
+      <Dialog open={!!closeZerodhaPos} onOpenChange={open => { if (!open) setCloseZerodhaPos(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><X className="w-4 h-4 text-red-400" />Square Off Position</DialogTitle>
+            <DialogDescription>
+              {closeZerodhaPos && (
+                <>Place a <strong>MARKET {closeZerodhaPos.quantity > 0 ? "SELL" : "BUY"}</strong> order to close <strong>{closeZerodhaPos.tradingsymbol}</strong> · {Math.abs(closeZerodhaPos.quantity)} qty</>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          {closeZerodhaPos && (
+            <div className="rounded-md bg-muted/40 border border-border/60 p-3 text-xs space-y-1.5 my-2">
+              <div className="flex justify-between"><span className="text-muted-foreground">Instrument</span><span className="font-semibold">{closeZerodhaPos.tradingsymbol}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Exchange</span><span>{closeZerodhaPos.exchange}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Product</span><span>{closeZerodhaPos.product}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Close Qty</span><span>{Math.abs(closeZerodhaPos.quantity)}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Order Type</span><span className="font-semibold">MARKET</span></div>
+              <div className={`flex justify-between font-semibold border-t border-border/40 pt-1.5 mt-0.5 ${(closeZerodhaPos.unrealised ?? closeZerodhaPos.pnl ?? 0) >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                <span>Unrealized P&L</span>
+                <span>{(closeZerodhaPos.unrealised ?? closeZerodhaPos.pnl ?? 0) >= 0 ? "+" : "−"}₹{r2(Math.abs(closeZerodhaPos.unrealised ?? closeZerodhaPos.pnl ?? 0))}</span>
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => setCloseZerodhaPos(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              data-testid="button-confirm-squareoff"
+              disabled={closeZerodhaMutation.isPending}
+              onClick={() => closeZerodhaMutation.mutate(closeZerodhaPos)}
+            >
+              {closeZerodhaMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+              Square Off
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
